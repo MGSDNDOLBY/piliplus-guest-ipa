@@ -1,0 +1,341 @@
+import 'package:PiliPlus/guest/guest_store.dart';
+import 'package:dio/dio.dart';
+
+/// 本地游客模式的网络分流层。
+///
+/// 思路：不改动任何业务 UI / Controller，只在 Dio 的最外层拦截
+/// 「收藏」「关注」相关的 B 站接口，用本地数据构造标准 JSON 响应直接返回。
+/// 上层代码（FavHttp / FollowHttp / 各种 Controller）完全无感知，
+/// 仍然按 code == 0 的正常路径解析、刷新状态。
+class GuestInterceptor extends Interceptor {
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    final local = GuestApi.handle(options);
+    if (local != null) {
+      handler.resolve(
+        Response<dynamic>(
+          requestOptions: options,
+          statusCode: 200,
+          data: local,
+        ),
+      );
+      return;
+    }
+    handler.next(options);
+  }
+
+  @override
+  void onResponse(Response response, ResponseInterceptorHandler handler) {
+    GuestApi.cacheResponse(response.requestOptions.uri.path, response.data);
+    handler.next(response);
+  }
+}
+
+abstract final class GuestApi {
+  static Map<String, dynamic> _wrap([dynamic data]) =>
+      <String, dynamic>{
+        'code': 0,
+        'message': '0',
+        'ttl': 1,
+        'data': data,
+      };
+
+  static Map<String, dynamic> _dataOf(RequestOptions o) {
+    final d = o.data;
+    if (d is Map) return Map<String, dynamic>.from(d);
+    if (d is String && d.isNotEmpty) {
+      try {
+        return Map<String, dynamic>.from(Uri.splitQueryString(d));
+      } catch (_) {}
+    }
+    return <String, dynamic>{};
+  }
+
+  static int _int(Object? v) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    return int.tryParse('$v') ?? 0;
+  }
+
+  static List<Object> _ids(Object? v) =>
+      '$v'.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
+  /// 返回 null 表示该请求照常发往 B 站。
+  static Map<String, dynamic>? handle(RequestOptions o) {
+    GuestStore.init();
+    final path = o.uri.path;
+    final q = o.queryParameters;
+    final d = _dataOf(o);
+
+    switch (path) {
+      // ---------------------------------------------------------- 账号身份
+      case '/x/web-interface/nav':
+        return _wrap(<String, dynamic>{
+          'isLogin': true,
+          'mid': GuestStore.guestMid,
+          'uname': '本地游客',
+          'face': '',
+          'money': 0,
+          'vipStatus': 0,
+          'vipType': 0,
+          'email_verified': 0,
+          'mobile_verified': 0,
+        });
+
+      case '/x/web-interface/nav/stat':
+        return _wrap(<String, dynamic>{
+          'following': GuestStore.followingCount,
+          'follower': 0,
+          'dynamic_count': 0,
+        });
+
+      // 视频页的收藏 / 关注状态
+      case '/x/web-interface/archive/relation':
+        final meta = GuestStore.videoMetaByBvid(q['bvid']) ??
+            GuestStore.videoMetaByAid(q['aid']);
+        final owner = meta?['owner'];
+        final upMid = owner is Map ? owner['mid'] : null;
+        return _wrap(<String, dynamic>{
+          'attention': upMid != null && GuestStore.isFollowing(upMid),
+          'favorite': GuestStore.hasFav(q['aid']),
+          'season_fav': false,
+          'like': false,
+          'dislike': false,
+          'coin': 0,
+        });
+
+      // ---------------------------------------------------------- 收藏夹
+      case '/x/v3/fav/folder/created/list-all':
+        final list = GuestStore.folders(rid: q['rid'], type: q['type']);
+        return _wrap(<String, dynamic>{
+          'count': list.length,
+          'list': list,
+          'has_more': false,
+        });
+
+      case '/x/v3/fav/folder/created/list':
+        // 只看自己的收藏夹；别人的公开收藏夹仍走网络
+        if (q['up_mid'] != null &&
+            '${q['up_mid']}' != '${GuestStore.guestMid}') {
+          return null;
+        }
+        final list = GuestStore.folders();
+        final pn = _int(q['pn']) == 0 ? 1 : _int(q['pn']);
+        final ps = _int(q['ps']) == 0 ? 20 : _int(q['ps']);
+        final start = (pn - 1) * ps;
+        final end = (start + ps).clamp(0, list.length).toInt();
+        return _wrap(<String, dynamic>{
+          'count': list.length,
+          'list': start >= list.length ? <dynamic>[] : list.sublist(start, end),
+          'has_more': end < list.length,
+        });
+
+      case '/x/v3/fav/folder/info':
+        return _wrap(
+          GuestStore.folderInfo(q['media_id'] ?? d['media_id']) ??
+              GuestStore.folderInfo(GuestStore.defaultFolderId)!,
+        );
+
+      case '/x/v3/fav/folder/add':
+      case '/x/v3/fav/folder/edit':
+        final isAdd = path.endsWith('/add');
+        final info = isAdd
+            ? GuestStore.createFolder(
+                '${d['title'] ?? '新建收藏夹'}',
+                _int(d['privacy']),
+                '${d['intro'] ?? ''}',
+              )
+            : (GuestStore.folderInfo(d['media_id']) ??
+                GuestStore.folderInfo(GuestStore.defaultFolderId)!);
+        if (!isAdd) {
+          GuestStore.editFolder(
+            d['media_id'] ?? GuestStore.defaultFolderId,
+            '${d['title'] ?? '收藏夹'}',
+            _int(d['privacy']),
+            '${d['intro'] ?? ''}',
+          );
+        }
+        return _wrap(info);
+
+      case '/x/v3/fav/folder/del':
+        GuestStore.deleteFolders(
+          _ids(d['media_ids'] ?? q['media_ids']),
+        );
+        return _wrap();
+
+      case '/x/v3/fav/folder/sort':
+        // 排序参数形如 "1,2,3"（收藏夹 id 列表）
+        final sort = '${d['sort'] ?? ''}';
+        if (sort.isNotEmpty) {
+          final parts = sort.split(',').map((e) => e.trim()).toList();
+          GuestStore.sortFolders(parts);
+        }
+        return _wrap();
+
+      case '/x/v3/fav/folder/fav':
+      case '/x/v3/fav/folder/unfav':
+      case '/x/v3/fav/folder/collected/list':
+      case '/x/v3/fav/folder/space':
+        if (path.endsWith('/collected/list')) {
+          return _wrap(<String, dynamic>{
+            'count': 0,
+            'list': <dynamic>[],
+            'has_more': false,
+          });
+        }
+        if (path.endsWith('/space')) {
+          return _wrap(<dynamic>[]);
+        }
+        return _wrap();
+
+      // ---------------------------------------------------------- 收藏内容
+      case '/x/v3/fav/resource/list':
+        return _wrap(
+          GuestStore.folderDetail(
+            q['media_id'] ?? GuestStore.defaultFolderId,
+            pn: _int(q['pn']) == 0 ? 1 : _int(q['pn']),
+            ps: _int(q['ps']) == 0 ? 20 : _int(q['ps']),
+            keyword: '${q['keyword'] ?? ''}',
+          ),
+        );
+
+      case '/x/v3/fav/resource/batch-deal':
+        GuestStore.dealFav(
+          d['resources'] ?? q['resources'],
+          d['add_media_ids'] ?? q['add_media_ids'],
+          d['del_media_ids'] ?? q['del_media_ids'],
+        );
+        return _wrap();
+
+      case '/x/v3/fav/resource/unfav-all':
+        GuestStore.unfavAll(d['rid'] ?? q['rid'], d['type'] ?? q['type']);
+        return _wrap();
+
+      case '/x/v3/fav/resource/copy':
+      case '/x/v3/fav/resource/move':
+        GuestStore.copyMoveFav(
+          d['src_media_id'],
+          d['tar_media_id'],
+          d['resources'],
+          path.endsWith('/copy'),
+        );
+        return _wrap();
+
+      case '/x/v3/fav/resource/clean':
+        GuestStore.cleanFav(d['media_id'] ?? q['media_id']);
+        return _wrap();
+
+      case '/x/v3/fav/resource/sort':
+        GuestStore.sortFav(d['media_id'], d['sort']);
+        return _wrap();
+
+      // ---------------------------------------------------------- 关注
+      case '/x/relation/modify':
+        GuestStore.modifyRelation(
+          d['fid'] ?? q['fid'],
+          _int(d['act'] ?? q['act']),
+        );
+        return _wrap();
+
+      case '/x/relation':
+        final fid = q['fid'] ?? d['fid'];
+        return _wrap(<String, dynamic>{
+          'attribute': GuestStore.isFollowing(fid) ? 2 : 0,
+          'mtime': 0,
+          'tag': <dynamic>[],
+          'special': 0,
+          'need_attention': false,
+        });
+
+      case '/x/relation/followings':
+        // 只看自己的关注列表；别人的关注列表仍走网络
+        if (q['vmid'] != null &&
+            '${q['vmid']}' != '${GuestStore.guestMid}') {
+          return null;
+        }
+        return _wrap(
+          GuestStore.followings(
+            pn: _int(q['pn']) == 0 ? 1 : _int(q['pn']),
+            ps: _int(q['ps']) == 0 ? 20 : _int(q['ps']),
+          ),
+        );
+
+      case '/x/relation/followings/search':
+        return _wrap(
+          GuestStore.followings(
+            pn: _int(q['pn']) == 0 ? 1 : _int(q['pn']),
+            ps: _int(q['ps']) == 0 ? 20 : _int(q['ps']),
+            keyword: '${q['keyword'] ?? ''}',
+          ),
+        );
+
+      case '/x/relation/tags':
+        return _wrap(<dynamic>[]);
+
+      case '/x/relation/stat':
+        if (q['vmid'] != null &&
+            '${q['vmid']}' != '${GuestStore.guestMid}') {
+          return null;
+        }
+        return _wrap(<String, dynamic>{
+          'following': GuestStore.followingCount,
+          'follower': 0,
+          'dynamic_count': 0,
+        });
+
+      case '/x/relation/same/followings':
+        return _wrap(<String, dynamic>{
+          'list': <dynamic>[],
+          'total': 0,
+        });
+
+      case '/x/relation/tags/create':
+      case '/x/relation/tag/create':
+      case '/x/relation/tag/update':
+      case '/x/relation/tag/del':
+      case '/x/relation/tags/update_sort':
+      case '/x/relation/tags/addUsers':
+      case '/x/relation/tag/special/add':
+      case '/x/relation/tag/special/del':
+        // 分组功能本地不实现，直接返回成功，避免"未登录"报错打断 UI
+        return _wrap();
+    }
+    return null;
+  }
+
+  /// 从公开接口响应中缓存视频 / UP 信息，用于本地收藏卡片与关注列表展示。
+  static void cacheResponse(String path, dynamic body) {
+    if (body is! Map) return;
+    GuestStore.init();
+    try {
+      final data = body['data'];
+      if (data is! Map) return;
+      switch (path) {
+        case '/x/web-interface/view':
+        case '/x/web-interface/view/detail':
+          final view = data is Map<String, dynamic>
+              ? data
+              : Map<String, dynamic>.from(data);
+          GuestStore.cacheVideoMeta(view);
+          break;
+        case '/x/space/wbi/acc/info':
+          final info = Map<String, dynamic>.from(data);
+          GuestStore.cacheUpInfo(<String, dynamic>{
+            'mid': info['mid'],
+            'name': info['name'],
+            'face': info['face'],
+            'sign': info['sign'],
+          });
+          break;
+        case '/x/web-interface/card':
+          final card = data['card'];
+          if (card is Map) {
+            GuestStore.cacheUpInfo(Map<String, dynamic>.from(card));
+          }
+          break;
+      }
+    } catch (_) {
+      // 缓存失败不影响正常请求
+    }
+  }
+}

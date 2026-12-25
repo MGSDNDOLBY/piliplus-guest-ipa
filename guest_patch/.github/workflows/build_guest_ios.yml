@@ -1,0 +1,62 @@
+name: Build iOS (Local Guest Mode)
+
+# 基于上游 .github/workflows/ios.yml，额外应用 guest_patch/ 里的本地游客模式补丁。
+# 产出与原包一致的「未签名 IPA」，可直接沿用原有的注入 / 重签流程。
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "CFBundleVersion (原包为 5051，建议更大以便覆盖安装)"
+        required: false
+        default: "5052"
+        type: string
+
+jobs:
+  build-unsigned-ipa:
+    name: Release iOS unsigned IPA
+    runs-on: macos-26
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+          cache: true
+
+      - name: Apply local guest patch
+        run: |
+          python3 guest_patch/apply_patch.py .
+          echo "--- patched files ---"
+          ls -l lib/guest/
+
+      - name: Set version
+        shell: bash
+        run: |
+          BN="${{ github.event.inputs.build_number || '5052' }}"
+          sed -i '' "s/^version: .*/version: 2.0.9+$BN/" pubspec.yaml
+          printf '{"pili.name":"2.0.9","pili.code":%s,"pili.hash":"guest-local","pili.time":0}\n' "$BN" > pili_release.json
+          echo "version: $(grep '^version:' pubspec.yaml)"
+
+      - name: Apply upstream iOS patches (Flutter SDK + project)
+        shell: pwsh
+        run: lib/scripts/patch.ps1 iOS
+
+      - name: Build iOS
+        run: |
+          flutter build ios --release --no-codesign --dart-define-from-file=pili_release.json
+          ln -sf ./build/ios/iphoneos Payload
+          # make AltSign happy...
+          find Payload/Runner.app/Frameworks -type d -name "*.framework" -exec codesign --force --sign - --preserve-metadata=identifier,entitlements {} \;
+          zip -r9 PiliPlus_ios_2.0.9_guest.ipa Payload/Runner.app
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          name: iOS-guest-unsigned
+          path: PiliPlus_ios_2.0.9_guest.ipa
