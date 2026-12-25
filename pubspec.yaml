@@ -219,12 +219,6 @@ dependency_overrides:
       url: https://github.com/My-Responsitories/media-kit.git
       path: media_kit_video
       ref: version_1.2.5
-  screen_brightness_android:
-    git:
-      url: https://github.com/bggRGjQaUbCoE/screen_brightness.git
-      path: screen_brightness_android
-      ref: 239b9e4595f257184c8afcaf21167f8667ba367d
-
 dev_dependencies:
   flutter_test:
     sdk: flutter
