@@ -1478,15 +1478,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "5.1.0"
-  screen_brightness_android:
-    dependency: "direct overridden"
-    description:
-      path: screen_brightness_android
-      ref: 239b9e4595f257184c8afcaf21167f8667ba367d
-      resolved-ref: "239b9e4595f257184c8afcaf21167f8667ba367d"
-      url: "https://github.com/bggRGjQaUbCoE/screen_brightness.git"
-    source: git
-    version: "2.1.5"
   screen_brightness_ios:
     dependency: transitive
     description:
