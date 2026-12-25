@@ -521,15 +521,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.0.1"
-  file_picker:
-    dependency: "direct main"
-    description:
-      path: "."
-      ref: dev
-      resolved-ref: "8a987e491225341839bafb3d3171c4b2d797ef73"
-      url: "https://github.com/bggRGjQaUbCoE/flutter_file_picker.git"
-    source: git
-    version: "12.0.0-beta.6"
   file_selector_linux:
     dependency: transitive
     description:
