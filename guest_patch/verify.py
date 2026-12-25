@@ -7,6 +7,7 @@ from pathlib import Path
 CHECKS = [
     ("lib/guest/guest_store.dart", "class GuestStore"),
     ("lib/guest/guest_api.dart", "class GuestInterceptor extends Interceptor"),
+    ("lib/guest/guest_api.dart", "static void patchNav(Response response)"),
     ("lib/guest/guest_mode.dart", "abstract final class GuestMode"),
     ("lib/main.dart", "GuestMode.install();"),
     ("lib/http/init.dart", "dio.interceptors.add(GuestInterceptor());"),
