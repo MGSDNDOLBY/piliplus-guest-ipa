@@ -26,19 +26,19 @@ class GuestInterceptor extends Interceptor {
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
+    GuestApi.patchNav(response);
     GuestApi.cacheResponse(response.requestOptions.uri.path, response.data);
     handler.next(response);
   }
 }
 
 abstract final class GuestApi {
-  static Map<String, dynamic> _wrap([dynamic data]) =>
-      <String, dynamic>{
-        'code': 0,
-        'message': '0',
-        'ttl': 1,
-        'data': data,
-      };
+  static Map<String, dynamic> _wrap([dynamic data]) => <String, dynamic>{
+    'code': 0,
+    'message': '0',
+    'ttl': 1,
+    'data': data,
+  };
 
   static Map<String, dynamic> _dataOf(RequestOptions o) {
     final d = o.data;
@@ -69,19 +69,10 @@ abstract final class GuestApi {
 
     switch (path) {
       // ---------------------------------------------------------- 账号身份
-      case '/x/web-interface/nav':
-        return _wrap(<String, dynamic>{
-          'isLogin': true,
-          'mid': GuestStore.guestMid,
-          'uname': '本地游客',
-          'face': '',
-          'money': 0,
-          'vipStatus': 0,
-          'vipType': 0,
-          'email_verified': 0,
-          'mobile_verified': 0,
-        });
-
+      // 注意：/x/web-interface/nav 不能在 onRequest 里拦截！
+      // 它同时是 WBI 签名密钥 wbi_img 的来源（WbiSign._getWbiKeys），
+      // 伪造响应会让 /x/player/wbi/playurl 等 WBI 接口用空 mixinKey 签名，
+      // B 站返回 -403，视频无法播放。改由 onResponse 的 patchNav 只覆盖身份字段。
       case '/x/web-interface/nav/stat':
         return _wrap(<String, dynamic>{
           'following': GuestStore.followingCount,
@@ -91,7 +82,8 @@ abstract final class GuestApi {
 
       // 视频页的收藏 / 关注状态
       case '/x/web-interface/archive/relation':
-        final meta = GuestStore.videoMetaByBvid(q['bvid']) ??
+        final meta =
+            GuestStore.videoMetaByBvid(q['bvid']) ??
             GuestStore.videoMetaByAid(q['aid']);
         final owner = meta?['owner'];
         final upMid = owner is Map ? owner['mid'] : null;
@@ -146,7 +138,7 @@ abstract final class GuestApi {
                 '${d['intro'] ?? ''}',
               )
             : (GuestStore.folderInfo(d['media_id']) ??
-                GuestStore.folderInfo(GuestStore.defaultFolderId)!);
+                  GuestStore.folderInfo(GuestStore.defaultFolderId)!);
         if (!isAdd) {
           GuestStore.editFolder(
             d['media_id'] ?? GuestStore.defaultFolderId,
@@ -158,9 +150,7 @@ abstract final class GuestApi {
         return _wrap(info);
 
       case '/x/v3/fav/folder/del':
-        GuestStore.deleteFolders(
-          _ids(d['media_ids'] ?? q['media_ids']),
-        );
+        GuestStore.deleteFolders(_ids(d['media_ids'] ?? q['media_ids']));
         return _wrap();
 
       case '/x/v3/fav/folder/sort':
@@ -249,8 +239,7 @@ abstract final class GuestApi {
 
       case '/x/relation/followings':
         // 只看自己的关注列表；别人的关注列表仍走网络
-        if (q['vmid'] != null &&
-            '${q['vmid']}' != '${GuestStore.guestMid}') {
+        if (q['vmid'] != null && '${q['vmid']}' != '${GuestStore.guestMid}') {
           return null;
         }
         return _wrap(
@@ -273,8 +262,7 @@ abstract final class GuestApi {
         return _wrap(<dynamic>[]);
 
       case '/x/relation/stat':
-        if (q['vmid'] != null &&
-            '${q['vmid']}' != '${GuestStore.guestMid}') {
+        if (q['vmid'] != null && '${q['vmid']}' != '${GuestStore.guestMid}') {
           return null;
         }
         return _wrap(<String, dynamic>{
@@ -284,10 +272,7 @@ abstract final class GuestApi {
         });
 
       case '/x/relation/same/followings':
-        return _wrap(<String, dynamic>{
-          'list': <dynamic>[],
-          'total': 0,
-        });
+        return _wrap(<String, dynamic>{'list': <dynamic>[], 'total': 0});
 
       case '/x/relation/tags/create':
       case '/x/relation/tag/create':
@@ -301,6 +286,32 @@ abstract final class GuestApi {
         return _wrap();
     }
     return null;
+  }
+
+  /// nav 接口必须真实请求（WBI 签名密钥来源，且响应会下发 buvid 风控 cookie）。
+  /// 这里只把「身份」字段改成本地游客，保留 wbi_img 等全部真实字段：
+  /// - WbiSign 拿到真实 img_url/sub_url -> 播放地址等 WBI 接口签名正确
+  /// - UserInfoData / MineController 看到的仍是 isLogin: true -> 收藏/关注门禁不失效
+  static void patchNav(Response response) {
+    if (response.requestOptions.uri.path != '/x/web-interface/nav') return;
+    final body = response.data;
+    if (body is! Map || body['code'] != 0) return;
+    final data = body['data'];
+    if (data is! Map) return;
+    final patched = Map<String, dynamic>.from(data)
+      ..['isLogin'] = true
+      ..['mid'] = GuestStore.guestMid
+      ..['uname'] = '本地游客'
+      ..['face'] = ''
+      ..['money'] = 0
+      ..['vipStatus'] = 0
+      ..['vipType'] = 0
+      ..['email_verified'] = 0
+      ..['mobile_verified'] = 0;
+    response.data = <String, dynamic>{
+      ...Map<String, dynamic>.from(body),
+      'data': patched,
+    };
   }
 
   /// 从公开接口响应中缓存视频 / UP 信息，用于本地收藏卡片与关注列表展示。
