@@ -41,6 +41,32 @@ jobs:
           printf '{"pili.name":"2.0.9","pili.code":%s,"pili.hash":"guest-local","pili.time":0}\n' "$BN" > pili_release.json
           echo "version: $(grep '^version:' pubspec.yaml)"
 
+      - name: Fix broken git dependency ref (upstream fork deleted main)
+        # bggRGjQaUbCoE/screen_brightness 的 main 分支已删除(现为 develop)，
+        # 但 pubspec.yaml 仍写 ref: main，pub 会拉不到 screen_brightness_android/pubspec.yaml。
+        # 固定到 pubspec.lock 里已解析的 commit，iOS 构建不需要改动该依赖本身。
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          SHA = "239b9e4595f257184c8afcaf21167f8667ba367d"
+          for name in ("pubspec.yaml", "pubspec.lock"):
+              p = pathlib.Path(name)
+              lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+              in_block = False
+              count = 0
+              for i, line in enumerate(lines):
+                  if line.startswith("  screen_brightness_android:"):
+                      in_block = True
+                      continue
+                  if in_block and line.startswith("  ") and not line.startswith("    "):
+                      in_block = False
+                  if in_block and line.strip() == "ref: main":
+                      lines[i] = line.replace("ref: main", "ref: " + SHA)
+                      count += 1
+              p.write_text("".join(lines), encoding="utf-8")
+              print(name, "replaced", count, "(0 means already fixed)")
+          PY
+
       - name: Apply upstream iOS patches (Flutter SDK + project)
         shell: pwsh
         run: lib/scripts/patch.ps1 iOS
