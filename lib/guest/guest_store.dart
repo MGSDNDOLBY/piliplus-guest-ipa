@@ -62,9 +62,6 @@ abstract final class GuestStore {
 
   static List<dynamic> get _folders => _data['folders'] as List<dynamic>;
 
-  static Map<String, dynamic> _items() =>
-      Map<String, dynamic>.from(_data['items'] as Map);
-
   static List<dynamic> _folderItems(Object folderId) {
     final items = _data['items'] as Map;
     return items.putIfAbsent('$folderId', () => <dynamic>[]) as List<dynamic>;

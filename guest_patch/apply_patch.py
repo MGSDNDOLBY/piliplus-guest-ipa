@@ -73,8 +73,18 @@ REPLACES = [
 ]
 
 
+def read_text(path: Path) -> str:
+    """统一换行符，保证 Windows(macOS CI) 下锚点都能匹配。"""
+    return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+def write_text(path: Path, text: str) -> None:
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
 def append_guest_account(path: Path) -> None:
-    text = path.read_text(encoding="utf-8")
+    text = read_text(path)
     if "class GuestAccount extends Account" in text:
         return
     text += """
@@ -132,7 +142,7 @@ final class GuestAccount extends Account {
   bool operator ==(Object other) => identical(this, other);
 }
 """
-    path.write_text(text, encoding="utf-8")
+    write_text(path, text)
     print("  + lib/utils/accounts/account.dart  追加 GuestAccount")
 
 
@@ -154,7 +164,7 @@ def main() -> int:
 
     for rel, old, new in REPLACES:
         p = root / rel
-        text = p.read_text(encoding="utf-8")
+        text = read_text(p)
         if new in text:
             print("  =", rel, "(已应用)")
             continue
@@ -162,7 +172,7 @@ def main() -> int:
         if n != 1:
             print(f"错误: {rel} 锚点匹配 {n} 次，源码版本可能不匹配")
             return 1
-        p.write_text(text.replace(old, new, 1), encoding="utf-8")
+        write_text(p, text.replace(old, new, 1))
         print("  ~", rel)
 
     append_guest_account(root / "lib/utils/accounts/account.dart")

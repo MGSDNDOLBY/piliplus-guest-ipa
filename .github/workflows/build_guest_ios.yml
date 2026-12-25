@@ -31,8 +31,7 @@ jobs:
       - name: Apply local guest patch
         run: |
           python3 guest_patch/apply_patch.py .
-          echo "--- patched files ---"
-          ls -l lib/guest/
+          python3 guest_patch/verify.py .
 
       - name: Set version
         shell: bash
