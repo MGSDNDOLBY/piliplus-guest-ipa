@@ -46,7 +46,20 @@ abstract final class GuestApi {
   )?
   remoteFetcher;
 
-  /// 收藏列表里存在缺少 ugc.firstCid 或 bvid 的条目时才需要联网补全。
+  /// 该收藏条目是否缺少展示字段（标题/封面/时长）或播放依赖字段（bvid/ugc.firstCid）。
+  static bool _itemMissing(Map m) {
+    final ugc = m['ugc'];
+    final cidOk = ugc is Map && _int(ugc['first_cid']) > 0;
+    final bvid = m['bvid'];
+    final bvidOk = bvid is String && bvid.isNotEmpty;
+    final titleOk = !GuestStore.isPlaceholderTitle(m['id'], m['title']);
+    final cover = m['cover'];
+    final coverOk = cover is String && cover.isNotEmpty;
+    final durationOk = _int(m['duration']) > 0;
+    return !cidOk || !bvidOk || !titleOk || !coverOk || !durationOk;
+  }
+
+  /// 收藏列表里存在缺字段（cid/bvid/标题/封面/时长）的条目时才需要联网补全。
   static bool needsEnrich(RequestOptions o, Map<String, dynamic> local) {
     if (remoteFetcher == null) return false;
     if (o.uri.path != '/x/v3/fav/resource/list') return false;
@@ -55,17 +68,16 @@ abstract final class GuestApi {
     final medias = data['medias'];
     if (medias is! List) return false;
     for (final m in medias) {
-      if (m is! Map) continue;
-      final ugc = m['ugc'];
-      final cidOk = ugc is Map && _int(ugc['first_cid']) > 0;
-      final bvid = m['bvid'];
-      final bvidOk = bvid is String && bvid.isNotEmpty;
-      if (!cidOk || !bvidOk) return true;
+      if (m is Map &&
+          _itemMissing(m) &&
+          GuestStore.canEnrich(m['id'], m['bvid'])) {
+        return true;
+      }
     }
     return false;
   }
 
-  /// 联网补全旧收藏条目的 cid/bvid，然后重新生成本地列表响应。
+  /// 联网补全缺失字段的收藏条目（标题/封面/时长/bvid/cid 等），然后重新生成本地列表响应。
   static Future<Map<String, dynamic>> enrichAndRebuild(
     RequestOptions o,
     Map<String, dynamic> local,
@@ -73,10 +85,11 @@ abstract final class GuestApi {
     final fetcher = remoteFetcher;
     if (fetcher == null) return local;
     final medias = ((local['data'] as Map?)?['medias'] as List?) ?? const [];
-    final keys = <Map<String, Object?>>[];
+    final todo = <Map<String, Object?>>[];
     final seen = <String>{};
     for (final m in medias) {
-      if (m is! Map) continue;
+      if (m is! Map || !_itemMissing(m)) continue;
+      if (!GuestStore.canEnrich(m['id'], m['bvid'])) continue;
       final bvid = m['bvid'];
       Map<String, Object?>? q;
       if (bvid is String && bvid.isNotEmpty) {
@@ -85,19 +98,28 @@ abstract final class GuestApi {
         q = <String, Object?>{'aid': '${m['id']}'};
       }
       if (q == null) continue;
-      if (seen.add('${q.values.first}')) keys.add(q);
+      if (seen.add('${q.values.first}')) {
+        todo.add(<String, Object?>{
+          'id': m['id'],
+          'bvid': bvid,
+          'q': q,
+        });
+      }
     }
-    for (final q in keys.take(20)) {
+    for (final t in todo.take(20)) {
+      final q = t['q'] as Map<String, Object?>;
       try {
         final raw = await fetcher('/x/web-interface/view', q);
         if (raw != null && raw['code'] == 0 && raw['data'] is Map) {
           GuestStore.cacheVideoMeta(
             Map<String, dynamic>.from(raw['data'] as Map),
           );
+          continue;
         }
       } catch (_) {
         // 单个视频失败不阻塞收藏列表展示
       }
+      GuestStore.markEnrichAttempt(t['id'], t['bvid']);
     }
     return handle(o) ?? local;
   }
@@ -411,13 +433,17 @@ abstract final class GuestApi {
       final data = body['data'];
       if (data is! Map) return;
       switch (path) {
+        // 2.2.2 起视频详情接口换成 WBI 版 /x/web-interface/wbi/view（原 /x/web-interface/view 仍兼容），
+        // 不匹配这个 path 就永远缓存不到视频 meta，收藏条目会变成「本地收藏 <aid>」+ 无封面。
         case '/x/web-interface/view':
+        case '/x/web-interface/wbi/view':
           final view = data is Map<String, dynamic>
               ? data
               : Map<String, dynamic>.from(data);
           GuestStore.cacheVideoMeta(view);
           break;
         case '/x/web-interface/view/detail':
+        case '/x/web-interface/wbi/view/detail':
           final view = data['View'];
           if (view is Map) {
             GuestStore.cacheVideoMeta(Map<String, dynamic>.from(view));
