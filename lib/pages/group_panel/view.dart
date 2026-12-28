@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/member.dart';
 import 'package:PiliPlus/models/member/tags.dart';
@@ -6,9 +7,9 @@ import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
 
 class GroupPanel extends StatefulWidget {
   final int mid;
@@ -103,6 +104,7 @@ class _GroupPanelState extends State<GroupPanel> {
                       : null,
                   trailing: Transform.scale(
                     scale: 0.9,
+                    alignment: .centerRight,
                     child: Checkbox(
                       value: tags.contains(item.tagid),
                       onChanged: (_) => onTap(),
@@ -157,12 +159,10 @@ class _GroupPanelState extends State<GroupPanel> {
           height: 1,
           color: theme.disabledColor.withValues(alpha: 0.08),
         ),
-        Padding(
-          padding: .only(
-            right: 20,
-            top: 12,
-            bottom: MediaQuery.viewPaddingOf(context).bottom + 12,
-          ),
+        ViewSafeArea.bottom(
+          minTop: 12,
+          minRight: 20,
+          minBottom: 12,
           child: FilledButton.tonal(
             onPressed: onSave,
             style: const ButtonStyle(visualDensity: .compact),

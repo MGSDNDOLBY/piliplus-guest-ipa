@@ -12,13 +12,18 @@ class GuestInterceptor extends Interceptor {
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     final local = GuestApi.handle(options);
     if (local != null) {
-      handler.resolve(
-        Response<dynamic>(
-          requestOptions: options,
-          statusCode: 200,
-          data: local,
-        ),
-      );
+      Response<dynamic> ok(dynamic data) =>
+          Response<dynamic>(requestOptions: options, statusCode: 200, data: data);
+      // 旧版收藏条目只存了展示字段，没有 ugc.firstCid；收藏页点击播放需要它。
+      // 先放行（由真实网络拉取视频详情补全）再回包，只影响缺字段的旧条目。
+      if (GuestApi.needsEnrich(options, local)) {
+        GuestApi.enrichAndRebuild(options, local).then(
+          (data) => handler.resolve(ok(data)),
+          onError: (_) => handler.resolve(ok(local)),
+        );
+        return;
+      }
+      handler.resolve(ok(local));
       return;
     }
     handler.next(options);
@@ -33,6 +38,70 @@ class GuestInterceptor extends Interceptor {
 }
 
 abstract final class GuestApi {
+  /// 由 http/init.dart 注入的实现（避免 guest 层直接依赖 Request/dio 单例）：
+  /// 用于补全旧收藏条目缺失的 cid/bvid，走真实 /x/web-interface/view 接口。
+  static Future<Map<String, dynamic>?> Function(
+    String path,
+    Map<String, Object?> query,
+  )?
+  remoteFetcher;
+
+  /// 收藏列表里存在缺少 ugc.firstCid 或 bvid 的条目时才需要联网补全。
+  static bool needsEnrich(RequestOptions o, Map<String, dynamic> local) {
+    if (remoteFetcher == null) return false;
+    if (o.uri.path != '/x/v3/fav/resource/list') return false;
+    final data = local['data'];
+    if (data is! Map) return false;
+    final medias = data['medias'];
+    if (medias is! List) return false;
+    for (final m in medias) {
+      if (m is! Map) continue;
+      final ugc = m['ugc'];
+      final cidOk = ugc is Map && _int(ugc['first_cid']) > 0;
+      final bvid = m['bvid'];
+      final bvidOk = bvid is String && bvid.isNotEmpty;
+      if (!cidOk || !bvidOk) return true;
+    }
+    return false;
+  }
+
+  /// 联网补全旧收藏条目的 cid/bvid，然后重新生成本地列表响应。
+  static Future<Map<String, dynamic>> enrichAndRebuild(
+    RequestOptions o,
+    Map<String, dynamic> local,
+  ) async {
+    final fetcher = remoteFetcher;
+    if (fetcher == null) return local;
+    final medias = ((local['data'] as Map?)?['medias'] as List?) ?? const [];
+    final keys = <Map<String, Object?>>[];
+    final seen = <String>{};
+    for (final m in medias) {
+      if (m is! Map) continue;
+      final bvid = m['bvid'];
+      Map<String, Object?>? q;
+      if (bvid is String && bvid.isNotEmpty) {
+        q = <String, Object?>{'bvid': bvid};
+      } else if (m['id'] != null) {
+        q = <String, Object?>{'aid': '${m['id']}'};
+      }
+      if (q == null) continue;
+      if (seen.add('${q.values.first}')) keys.add(q);
+    }
+    for (final q in keys.take(20)) {
+      try {
+        final raw = await fetcher('/x/web-interface/view', q);
+        if (raw != null && raw['code'] == 0 && raw['data'] is Map) {
+          GuestStore.cacheVideoMeta(
+            Map<String, dynamic>.from(raw['data'] as Map),
+          );
+        }
+      } catch (_) {
+        // 单个视频失败不阻塞收藏列表展示
+      }
+    }
+    return handle(o) ?? local;
+  }
+
   static Map<String, dynamic> _wrap([dynamic data]) => <String, dynamic>{
     'code': 0,
     'message': '0',

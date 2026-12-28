@@ -1,6 +1,6 @@
 import 'package:PiliPlus/common/skeleton/skeleton.dart';
 import 'package:PiliPlus/common/style.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class FavPgcItemSkeleton extends StatelessWidget {
   const FavPgcItemSkeleton({super.key});
@@ -19,17 +19,11 @@ class FavPgcItemSkeleton extends StatelessWidget {
           children: [
             AspectRatio(
               aspectRatio: 3 / 4,
-              child: LayoutBuilder(
-                builder: (context, boxConstraints) {
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: const BorderRadius.all(Radius.circular(4)),
-                    ),
-                    width: boxConstraints.maxWidth,
-                    height: boxConstraints.maxHeight,
-                  );
-                },
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: const BorderRadius.all(Radius.circular(4)),
+                ),
               ),
             ),
             const SizedBox(width: 10),

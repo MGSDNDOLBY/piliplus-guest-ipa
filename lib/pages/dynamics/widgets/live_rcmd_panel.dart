@@ -5,7 +5,7 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 Widget liveRcmdPanel(
   BuildContext context, {
@@ -33,10 +33,9 @@ Widget liveRcmdPanel(
         Stack(
           clipBehavior: Clip.none,
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) => NetworkImgLayer(
-                width: constraints.maxWidth,
-                height: constraints.maxWidth / Style.aspectRatio,
+            AspectRatio(
+              aspectRatio: Style.aspectRatio,
+              child: NetworkImgLayer.adaptive(
                 src: liveRcmd.cover,
                 quality: 40,
               ),

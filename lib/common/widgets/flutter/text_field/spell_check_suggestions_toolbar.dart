@@ -4,18 +4,14 @@
 
 // ignore_for_file: prefer_initializing_formals
 
-import 'package:PiliPlus/common/widgets/flutter/text_field/adaptive_text_selection_toolbar.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/editable_text.dart';
-import 'package:flutter/cupertino.dart' hide EditableText, EditableTextState;
-import 'package:flutter/material.dart'
-    hide
-        EditableText,
-        EditableTextState,
-        AdaptiveTextSelectionToolbar,
-        SpellCheckSuggestionsToolbar;
-import 'package:flutter/scheduler.dart';
+import 'package:cupertino_ui/cupertino_ui.dart'
+    hide EditableText, EditableTextState;
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart'
     show SelectionChangedCause, SuggestionSpan;
+import 'package:material_ui/material_ui.dart'
+    hide EditableText, EditableTextState, SpellCheckSuggestionsToolbar;
 
 // The default height of the SpellCheckSuggestionsToolbar, which
 // assumes there are the maximum number of spell check suggestions available, 3.
@@ -58,7 +54,7 @@ class SpellCheckSuggestionsToolbar extends StatelessWidget {
            buildButtonItems(editableTextState) ?? <ContextMenuButtonItem>[],
        anchor = getToolbarAnchor(editableTextState.contextMenuAnchors);
 
-  /// {@template flutter.material.SpellCheckSuggestionsToolbar.anchor}
+  /// {@template material_ui.SpellCheckSuggestionsToolbar.anchor}
   /// The focal point below which the toolbar attempts to position itself.
   /// {@endtemplate}
   final Offset anchor;

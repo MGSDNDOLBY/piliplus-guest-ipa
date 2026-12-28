@@ -1,14 +1,25 @@
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/foundation.dart'
+    show
+        ObjectFlagProperty,
+        objectRuntimeType,
+        DiagnosticPropertiesBuilder,
+        StringProperty,
+        DoubleProperty,
+        FlagProperty;
+import 'package:flutter/gestures.dart'
+    show HorizontalDragGestureRecognizer, PointerHoverEvent, PointerExitEvent;
+import 'package:flutter/rendering.dart'
+    show BoxHitTestEntry, SemanticsConfiguration, PipelineOwner;
 import 'package:flutter/services.dart'
     show
         MouseTrackerAnnotation,
         PointerEnterEventListener,
         PointerExitEventListener;
+import 'package:material_ui/material_ui.dart';
+
+typedef PointerEventListener = void Function(double dx, int seconds);
 
 /// https://github.com/suragch/audio_video_progress_bar
 
@@ -29,7 +40,7 @@ class ProgressBar extends LeafRenderObjectWidget {
     super.key,
     required this.progress,
     required this.total,
-    this.buffered = .zero,
+    this.buffered = 0,
     this.onSeek,
     this.onDragStart,
     this.onDragUpdate,
@@ -43,21 +54,26 @@ class ProgressBar extends LeafRenderObjectWidget {
     required this.thumbGlowColor,
     this.thumbGlowRadius = 30.0,
     this.thumbCanPaintOutsideBar = true,
+    this.onHover,
+    this.onExit,
   });
 
   /// The elapsed playing time of the media.
   ///
   /// This should not be greater than the [total] time.
-  final Duration progress;
+  /// seconds
+  final int progress;
 
   /// The total duration of the media.
-  final Duration total;
+  /// seconds
+  final int total;
 
   /// The currently buffered content of the media.
   ///
   /// This is useful for streamed content. If you are playing a local file
   /// then you can leave this out.
-  final Duration buffered;
+  /// seconds
+  final int buffered;
 
   /// A callback when user moves the thumb.
   ///
@@ -70,7 +86,7 @@ class ProgressBar extends LeafRenderObjectWidget {
   /// If you want continuous duration updates as the user moves the thumb,
   /// see [onDragUpdate], where the provided [ThumbDragDetails] has a
   /// `timeStamp` with the seek duration on it.
-  final ValueChanged<Duration>? onSeek;
+  final OnSeek? onSeek;
 
   /// A callback when the user starts to move the thumb.
   ///
@@ -170,6 +186,10 @@ class ProgressBar extends LeafRenderObjectWidget {
   /// is happening during this time, though.
   final bool thumbCanPaintOutsideBar;
 
+  final PointerEventListener? onHover;
+
+  final VoidCallback? onExit;
+
   @override
   RenderObject createRenderObject(BuildContext context) {
     return RenderProgressBar(
@@ -189,6 +209,8 @@ class ProgressBar extends LeafRenderObjectWidget {
       thumbGlowColor: thumbGlowColor,
       thumbGlowRadius: thumbGlowRadius,
       thumbCanPaintOutsideBar: thumbCanPaintOutsideBar,
+      onHover: onHover,
+      onExit: onExit,
     );
   }
 
@@ -213,7 +235,9 @@ class ProgressBar extends LeafRenderObjectWidget {
       ..thumbColor = thumbColor
       ..thumbGlowColor = thumbGlowColor
       ..thumbGlowRadius = thumbGlowRadius
-      ..thumbCanPaintOutsideBar = thumbCanPaintOutsideBar;
+      ..thumbCanPaintOutsideBar = thumbCanPaintOutsideBar
+      .._onHover = onHover
+      .._onExit = onExit;
   }
 
   @override
@@ -224,7 +248,7 @@ class ProgressBar extends LeafRenderObjectWidget {
       ..add(StringProperty('total', total.toString()))
       ..add(StringProperty('buffered', buffered.toString()))
       ..add(
-        ObjectFlagProperty<ValueChanged<Duration>>(
+        ObjectFlagProperty<OnSeek>(
           'onSeek',
           onSeek,
           ifNull: 'unimplemented',
@@ -271,6 +295,8 @@ class ProgressBar extends LeafRenderObjectWidget {
   }
 }
 
+typedef OnSeek = void Function(int milliseconds);
+
 /// The callback signature for when the thumb begins a horizontal drag.
 typedef ThumbDragStartCallback = void Function(ThumbDragDetails details);
 
@@ -281,13 +307,13 @@ typedef ThumbDragUpdateCallback = void Function(ThumbDragDetails details);
 /// Data to pass back on drag callback events
 class ThumbDragDetails {
   const ThumbDragDetails({
-    this.timeStamp = Duration.zero,
+    this.seconds = 0,
     this.globalPosition = Offset.zero,
     this.localPosition = Offset.zero,
   });
 
   /// The duration position of the thumb on the progress bar
-  final Duration timeStamp;
+  final int seconds;
 
   /// The global position of the drag event moving the thumb on the progress bar.
   final Offset globalPosition;
@@ -298,7 +324,7 @@ class ThumbDragDetails {
   @override
   String toString() =>
       '${objectRuntimeType(this, 'ThumbDragDetails')}('
-      'time: $timeStamp, '
+      'time: $seconds, '
       'global: $globalPosition, '
       'local: $localPosition)';
 }
@@ -311,7 +337,7 @@ class _EagerHorizontalDragGestureRecognizer
   @override
   void addAllowedPointer(PointerDownEvent event) {
     super.addAllowedPointer(event);
-    resolve(GestureDisposition.accepted);
+    resolve(.accepted);
   }
 
   @override
@@ -320,7 +346,7 @@ class _EagerHorizontalDragGestureRecognizer
 
 class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   RenderProgressBar({
-    required Duration progress,
+    required this._progress,
     required this._total,
     required this._buffered,
     this._onSeek,
@@ -336,13 +362,15 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     required this._thumbGlowColor,
     double thumbGlowRadius = 30.0,
     this._thumbCanPaintOutsideBar = true,
+    PointerEventListener? onHover,
+    VoidCallback? onExit,
   }) : _onDragStartUserCallback = onDragStart,
        _onDragUpdateUserCallback = onDragUpdate,
        _onDragEndUserCallback = onDragEnd,
        _thumbRadius = thumbRadius,
        _thumbGlowRadius = thumbGlowRadius,
        _paintThumbGlow = thumbGlowRadius > thumbRadius,
-       _hitTestSelf = onDragStart != null {
+       _hitTestSelf = onDragStart != null || onHover != null {
     if (onDragStart != null) {
       _drag = _EagerHorizontalDragGestureRecognizer()
         ..onStart = _onDragStart
@@ -351,9 +379,10 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
         ..onCancel = _finishDrag;
     }
     if (!_userIsDraggingThumb) {
-      _progress = progress;
       _thumbValue = _proportionOfTotal(_progress);
     }
+    _onHover = onHover;
+    _onExit = onExit;
   }
 
   @override
@@ -377,14 +406,12 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   bool _userIsDraggingThumb = false;
 
   void _onDragStart(DragStartDetails details) {
-    if (onDragStart == null) {
-      return;
-    }
+    // _hoverDx = null;
     _userIsDraggingThumb = true;
     _updateThumbPosition(details.localPosition);
     onDragStart?.call(
       ThumbDragDetails(
-        timeStamp: _currentThumbDuration(),
+        seconds: _currentThumbDuration(),
         globalPosition: details.globalPosition,
         localPosition: details.localPosition,
       ),
@@ -392,13 +419,10 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
-    if (onDragUpdate == null) {
-      return;
-    }
     _updateThumbPosition(details.localPosition);
     onDragUpdate?.call(
       ThumbDragDetails(
-        timeStamp: _currentThumbDuration(),
+        seconds: _currentThumbDuration(),
         globalPosition: details.globalPosition,
         localPosition: details.localPosition,
       ),
@@ -406,11 +430,8 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   }
 
   void _onDragEnd(DragEndDetails details) {
-    if (onSeek == null) {
-      return;
-    }
     onDragEnd?.call();
-    onSeek?.call(_currentThumbDuration());
+    onSeek?.call(_currentThumbDurationInMilliseconds());
     _finishDrag();
   }
 
@@ -419,9 +440,12 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     markNeedsPaint();
   }
 
-  Duration _currentThumbDuration() {
-    final thumbMilliseconds = _thumbValue * total.inMilliseconds;
-    return Duration(milliseconds: thumbMilliseconds.round());
+  int _currentThumbDuration() {
+    return (_thumbValue * total).round();
+  }
+
+  int _currentThumbDurationInMilliseconds() {
+    return (_thumbValue * total * 1000).round();
   }
 
   // This needs to stay in sync with the layout. This could be a potential
@@ -438,7 +462,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     double barEnd = size.width - barCapRadius;
     final barWidth = barEnd - barStart;
     final position = (dx - barStart).clamp(0.0, barWidth);
-    _thumbValue = (position / barWidth);
+    _thumbValue = position / barWidth;
     _progress = _currentThumbDuration();
     markNeedsPaint();
   }
@@ -446,9 +470,9 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   /// The play location of the media.
   ///
   /// This is used to update the thumb value and the left time label.
-  Duration get progress => _progress;
-  Duration _progress = Duration.zero;
-  set progress(Duration value) {
+  int get progress => _progress;
+  int _progress;
+  set progress(int value) {
     final clamp = _clampDuration(value);
     if (_progress == clamp) {
       return;
@@ -461,10 +485,10 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   }
 
   /// The total time length of the media.
-  Duration get total => _total;
-  Duration _total;
-  set total(Duration value) {
-    final clamp = (value.isNegative) ? Duration.zero : value;
+  int get total => _total;
+  int _total;
+  set total(int value) {
+    final clamp = (value.isNegative) ? 0 : value;
     if (_total == clamp) {
       return;
     }
@@ -476,9 +500,9 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   }
 
   /// The buffered length of the media when streaming.
-  Duration get buffered => _buffered;
-  Duration _buffered;
-  set buffered(Duration value) {
+  int get buffered => _buffered;
+  int _buffered;
+  set buffered(int value) {
     final clamp = _clampDuration(value);
     if (_buffered == clamp) {
       return;
@@ -487,16 +511,16 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     markNeedsPaint();
   }
 
-  Duration _clampDuration(Duration value) {
-    if (value.isNegative) return Duration.zero;
+  int _clampDuration(int value) {
+    if (value.isNegative) return 0;
     if (value.compareTo(_total) > 0) return _total;
     return value;
   }
 
   /// A callback for the audio duration position to where the thumb was moved.
-  ValueChanged<Duration>? get onSeek => _onSeek;
-  ValueChanged<Duration>? _onSeek;
-  set onSeek(ValueChanged<Duration>? value) {
+  OnSeek? get onSeek => _onSeek;
+  OnSeek? _onSeek;
+  set onSeek(OnSeek? value) {
     if (value == _onSeek) {
       return;
     }
@@ -640,6 +664,11 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     assert(debugHandleEvent(event, entry));
     if (event is PointerDownEvent) {
       _drag?.addPointer(event);
+      return;
+    }
+    if (event is PointerHoverEvent && __onHover != null) {
+      _handleOnHover(event);
+      return;
     }
   }
 
@@ -716,7 +745,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     _drawBar(
       canvas: canvas,
       availableSize: localSize,
-      widthProportion: _proportionOfTotal(_progress),
+      widthProportion: _thumbValue,
       color: progressBarColor,
     );
   }
@@ -753,14 +782,40 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
       final thumbGlowPaint = Paint()..color = thumbGlowColor;
       canvas.drawCircle(center, thumbGlowRadius, thumbGlowPaint);
     }
+    // else if (_hoverDx != null) {
+    //   _drawHoverIndicator(canvas, localSize, _hoverDx!, thumbPaint);
+    // }
     canvas.drawCircle(center, thumbRadius, thumbPaint);
   }
 
-  double _proportionOfTotal(Duration duration) {
-    if (total.inMilliseconds == 0) {
+  static const _kIndicatorX = 6.0;
+  static const _kIndicatorY = 4.0;
+  static const _kIndicatorPadding = 2.0;
+  // ignore: unused_element
+  void _drawHoverIndicator(
+    Canvas canvas,
+    Size localSize,
+    double dx,
+    Paint thumbPaint,
+  ) {
+    final bottomDy = localSize.height + _kIndicatorY;
+    final path = Path()
+      ..moveTo(dx, _kIndicatorPadding)
+      ..lineTo(dx - _kIndicatorX, -_kIndicatorY)
+      ..lineTo(dx + _kIndicatorX, -_kIndicatorY)
+      ..close()
+      ..moveTo(dx, localSize.height - _kIndicatorPadding)
+      ..lineTo(dx - _kIndicatorX, bottomDy)
+      ..lineTo(dx + _kIndicatorX, bottomDy)
+      ..close();
+    canvas.drawPath(path, thumbPaint);
+  }
+
+  double _proportionOfTotal(int duration) {
+    if (total == 0) {
       return 0.0;
     }
-    return (duration.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
+    return (duration / total).clamp(0.0, 1.0);
   }
 
   @override
@@ -810,9 +865,61 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   @override
   PointerEnterEventListener? onEnter;
 
+  int _offsetToPosition(double dx) {
+    return (dx / size.width * total).round();
+  }
+
+  // double? _hoverDx;
+  void _handleOnHover(PointerEvent event) {
+    final dx = event.localPosition.dx;
+    __onHover?.call(dx, _offsetToPosition(dx));
+    // markNeedsPaint();
+  }
+
+  PointerEventListener? __onHover;
+  set _onHover(PointerEventListener? value) {
+    if (__onHover == value) return;
+    __onHover = value;
+    if (__onHover != null) {
+      onEnter = _handleOnHover;
+    } else {
+      onEnter = null;
+    }
+  }
+
   @override
   PointerExitEventListener? onExit;
 
+  void _handleOnExit(PointerExitEvent event) {
+    __onExit?.call();
+    // _hoverDx = null;
+    // markNeedsPaint();
+  }
+
+  VoidCallback? __onExit;
+  set _onExit(VoidCallback? value) {
+    if (__onExit == value) return;
+    __onExit = value;
+    if (__onExit != null) {
+      onExit = _handleOnExit;
+    } else {
+      onEnter = null;
+    }
+  }
+
   @override
-  bool get validForMouseTracker => false;
+  bool get validForMouseTracker => _validForMouseTracker;
+  bool _validForMouseTracker = true;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _validForMouseTracker = true;
+  }
+
+  @override
+  void detach() {
+    _validForMouseTracker = false;
+    super.detach();
+  }
 }

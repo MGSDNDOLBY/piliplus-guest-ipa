@@ -25,6 +25,8 @@ abstract final class Api {
 
   static const String pugvUrl = '/pugv/player/web/playurl';
 
+  static const String ogvUrl = '/ogv/player/playview';
+
   static const String tvPlayUrl = '/x/tv/playurl';
 
   // 字幕
@@ -34,7 +36,7 @@ abstract final class Api {
   // 视频详情
   // 竖屏 https://api.bilibili.com/x/web-interface/view?aid=527403921
   // https://api.bilibili.com/x/web-interface/view/detail  获取视频超详细信息(web端)
-  static const String videoIntro = '/x/web-interface/view';
+  static const String videoIntro = '/x/web-interface/wbi/view';
   // 视频详情 超详细
   // https://api.bilibili.com/x/web-interface/view/detail?aid=527403921
 
@@ -261,8 +263,7 @@ abstract final class Api {
   static const String searchDefault = '/x/web-interface/wbi/search/default';
 
   // 搜索关键词
-  static const String searchSuggest =
-      'https://s.search.bilibili.com/main/suggest';
+  static const String searchSuggest = '/x/web-interface/suggest';
 
   // 分类搜索
   static const String searchByType = '/x/web-interface/wbi/search/type';
@@ -407,7 +408,7 @@ abstract final class Api {
   static const String favPgc = '/x/space/bangumi/follow/list';
 
   // 黑名单
-  static const String blackLst = '/x/relation/blacks';
+  static const String blackList = '/x/relation/blacks';
 
   // github 获取最新版
   static const String latestApp =
@@ -605,6 +606,18 @@ abstract final class Api {
   /// captcha_key	str	验证秘钥	来自申请验证码的captcha_key（data->captcha_key）
   static const String safeCenterSmsVerify =
       '${HttpString.passBaseUrl}/x/safecenter/login/tel/verify';
+
+  /// 风控验证手机（scene=secLogin 新形态，不含 request_id/source）
+  /// verify_type str sms
+  /// tmp_code str
+  /// captcha_key str
+  /// code str 短信验证码
+  static const String safeCenterSecVerify =
+      '${HttpString.passBaseUrl}/x/safecenter/sec/verify';
+
+  /// 风控验证成功后，用 code 换登录 cookie（响应头 Set-Cookie）
+  static const String webExchangeCookie =
+      '${HttpString.passBaseUrl}/x/passport-login/web/exchange_cookie';
 
   static const String oauth2AccessToken =
       '${HttpString.passBaseUrl}/x/passport-login/oauth2/access_token';
@@ -810,6 +823,8 @@ abstract final class Api {
 
   static const String topicFeed = '/x/polymer/web-dynamic/v1/feed/topic';
 
+  static const String topicFold = '/x/topic/web/details/fold';
+
   static const String spaceOpus = '/x/polymer/web-dynamic/v1/opus/feed/space';
 
   static const String articleList = '/x/article/list/web/articles';
@@ -1008,4 +1023,49 @@ abstract final class Api {
   static const String bubble = '/x/tribee/v1/dyn/all';
 
   static const String sortFollowTag = '/x/relation/tags/update_sort';
+
+  static const String replyReport = '/x/v2/reply/report';
+
+  static const String dynReaction = '/x/polymer/web-dynamic/v1/detail/reaction';
+
+  static const String liveFeedback =
+      '${HttpString.liveBaseUrl}/xlive/app-interface/v2/index/feedback';
+
+  static const String liveMasterInfo =
+      '${HttpString.liveBaseUrl}/live_user/v1/Master/info';
+
+  static const String _liveTrace =
+      '${HttpString.liveTraceBaseUrl}/xlive/data-interface/v1/x25Kn';
+
+  static const String liveTraceE = '$_liveTrace/E';
+
+  static const String liveTraceX = '$_liveTrace/X';
+
+  static const String _fansMedal =
+      '${HttpString.liveBaseUrl}/xlive/app-ucenter/v1/fansMedal';
+
+  static const String fansMedalPanel = '$_fansMedal/panel';
+
+  static const String userMedalInfo = '$_fansMedal/user_medal_info';
+
+  static const String wearFansMedal = '$_fansMedal/wear';
+
+  static const String takeOffFansMedal = '$_fansMedal/take_off';
+
+  static const String delFansMedal = '$_fansMedal/web_room/del_medal';
+
+  static const String liveConfigPlugs =
+      '${HttpString.liveBaseUrl}/xlive/web-ucenter/v1/labs/ConfigPlugs';
+
+  static const String liveEditPlugs =
+      '${HttpString.liveBaseUrl}/xlive/web-ucenter/v1/labs/EditPlugs';
+
+  static const String oauthInfo =
+      '${HttpString.passBaseUrl}/x/passport-login/oauth2/info';
+
+  static const String refreshToken =
+      '${HttpString.passBaseUrl}/x/passport-login/oauth2/refresh_token';
+
+  static const String confirmRefresh =
+      '${HttpString.passBaseUrl}/x/passport-login/confirm/refresh';
 }

@@ -6,6 +6,9 @@ from pathlib import Path
 
 CHECKS = [
     ("lib/guest/guest_store.dart", "class GuestStore"),
+    # 收藏页点击播放要求条目带 ugc.firstCid（FavDetailController.onViewFav 用 item.ugc!.firstCid!）
+    ("lib/guest/guest_store.dart", "first_cid"),
+    ("lib/guest/guest_store.dart", "cacheVideoMeta"),
     ("lib/guest/guest_api.dart", "class GuestInterceptor extends Interceptor"),
     ("lib/guest/guest_api.dart", "static void patchNav(Response response)"),
     ("lib/guest/guest_api.dart", "视频可正常播放"),
@@ -14,11 +17,14 @@ CHECKS = [
     ("lib/guest/guest_mode.dart", "isRealAccount"),
     ("lib/main.dart", "GuestMode.install();"),
     ("lib/http/init.dart", "dio.interceptors.add(GuestInterceptor());"),
+    # 旧收藏条目缺 cid 时联网补全（remoteFetcher 在 init.dart 注入）
+    ("lib/http/init.dart", "GuestApi.remoteFetcher ??="),
+    ("lib/guest/guest_api.dart", "remoteFetcher"),
     ("lib/utils/accounts.dart", "GuestAccount.instance"),
     ("lib/utils/accounts/account.dart", "final class GuestAccount extends Account"),
-    # 匿名 playurl 的 PCDN 地址带端口，换 CDN 主机必须清掉端口，否则音频流连不上、播放卡加载中
-    ("lib/utils/video_utils.dart", "static Uri _rewriteHost(Uri uri, String host)"),
-    ("lib/utils/video_utils.dart", "port: uri.scheme == 'https' ? 443 : 80"),
+    # 匿名 playurl 的 PCDN 地址带端口，换 CDN 主机必须重置 443（2.2.2 起上游已内置）
+    ("lib/utils/video_utils.dart", "host: defaultCDNService.host, port: 443"),
+    ("lib/utils/video_utils.dart", "port: 443"),
     # WBI 密钥缓存：空密钥不缓存，失败可重试
     ("lib/utils/wbi_sign.dart", "static Future<String> _refreshWbiKeys"),
     ("lib/guest/guest_mode.dart", "GStorage.localCache.get(LocalCacheKey.mixinKey)"),
@@ -33,6 +39,7 @@ FORBIDDEN = [
     # 换 CDN 主机时保留 PCDN 端口（:8082/:4483）-> 音频流加载超时，播放器卡“加载中...”
     ("lib/utils/video_utils.dart", ".replace(host: defaultCDNService.host ?? CDNService.ali.host)"),
     ("lib/utils/video_utils.dart", "uri.replace(host: defaultCDNService.host)"),
+    ("lib/utils/video_utils.dart", ".replace(host: defaultCDNService.host)\n"),
 ]
 
 

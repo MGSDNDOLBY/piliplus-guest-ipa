@@ -15,7 +15,6 @@ import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
-import 'package:archive/archive.dart';
 import 'package:brotli/brotli.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
@@ -24,8 +23,8 @@ import 'package:dio_http2_adapter/dio_http2_adapter.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
 
 class Request {
-  static const _gzipDecoder = GZipDecoder();
-  static const _brotliDecoder = BrotliDecoder();
+  static final gzip = ZLibDecoder(gzip: true);
+  static const brotli = BrotliDecoder();
 
   static final Request _instance = Request._internal();
   static late AccountManager accountManager;
@@ -161,6 +160,10 @@ class Request {
     final connectionManager = _enableHttp2
         ? ConnectionManager(
             idleTimeout: const Duration(seconds: 15),
+            // 同时声明 http/1.1：只提供 http/1.1 的服务端（RFC 7301 严格实现）
+            // 会抛 DioH2NotSupportedException 并落到 fallbackAdapter，
+            // 否则 TLS 握手阶段就被 no_application_protocol 拒绝。
+            supportedProtocols: const ['h2', 'http/1.1'],
             onClientCreate: enableSystemProxy
                 ? (_, config) => config
                     ..proxy = Uri(
@@ -169,7 +172,7 @@ class Request {
                       port: systemProxyPort,
                     )
                     ..onBadCertificate = (_) => true
-                : Pref.badCertificateCallback
+                : kDebugMode || Pref.badCertificateCallback
                 ? (_, config) => config.onBadCertificate = (_) => true
                 : null,
           )
@@ -227,6 +230,11 @@ class Request {
 
     // 本地游客模式：收藏/关注接口分流到本地数据（必须最先执行）
     dio.interceptors.add(GuestInterceptor());
+    GuestApi.remoteFetcher ??= (path, query) async {
+      final res = await dio.get(path, queryParameters: query);
+      final data = res.data;
+      return data is Map ? Map<String, dynamic>.from(data) : null;
+    };
 
     // 先于其他Interceptor
     if (Pref.retryCount != 0) {
@@ -313,6 +321,32 @@ class Request {
     }
   }
 
+  Future<Response> request<T>(
+    String url, {
+    Map<String, dynamic>? queryParameters,
+    Object? data,
+    Options? options,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      return await dio.request<T>(
+        url,
+        data: data,
+        queryParameters: queryParameters,
+        options: options,
+        cancelToken: cancelToken,
+      );
+    } on DioException catch (e) {
+      return Response(
+        data: {
+          'message': await AccountManager.dioError(e),
+        }, // 将自定义 Map 数据赋值给 Response 的 data 属性
+        statusCode: e.response?.statusCode ?? -1,
+        requestOptions: e.requestOptions,
+      );
+    }
+  }
+
   /*
    * 下载文件
    */
@@ -348,8 +382,8 @@ class Request {
     List<int> responseBytes,
     Map<String, List<String>> headers,
   ) => switch (headers['content-encoding']?.firstOrNull) {
-    'gzip' => _gzipDecoder.decodeBytes(responseBytes),
-    'br' => _brotliDecoder.convert(responseBytes),
+    'gzip' => gzip.convert(responseBytes),
+    'br' => brotli.convert(responseBytes),
     _ => responseBytes,
   };
 

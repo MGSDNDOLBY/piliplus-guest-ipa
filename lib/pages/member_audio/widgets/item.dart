@@ -9,10 +9,10 @@ import 'package:PiliPlus/models_new/space/space_audio/item.dart';
 import 'package:PiliPlus/pages/audio/view.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class MemberAudioItem extends StatelessWidget {
-  const MemberAudioItem({super.key, required this.item});
+  const MemberAudioItem(this.item, {super.key});
 
   final SpaceAudioItem item;
 
@@ -38,25 +38,16 @@ class MemberAudioItem extends StatelessWidget {
             vertical: 5,
           ),
           child: Row(
+            spacing: 10,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AspectRatio(
                 aspectRatio: 1,
-                child: LayoutBuilder(
-                  builder:
-                      (BuildContext context, BoxConstraints boxConstraints) {
-                        return NetworkImgLayer(
-                          src: item.cover,
-                          width: boxConstraints.maxWidth,
-                          height: boxConstraints.maxHeight,
-                          borderRadius: const BorderRadius.all(
-                            Radius.circular(4),
-                          ),
-                        );
-                      },
+                child: NetworkImgLayer.adaptive(
+                  src: item.cover,
+                  borderRadius: const .all(.circular(4)),
                 ),
               ),
-              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

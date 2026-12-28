@@ -1,12 +1,13 @@
 import 'package:PiliPlus/common/widgets/reorder_mixin.dart';
+import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/http/follow.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/member/tags.dart';
 import 'package:PiliPlus/pages/follow/controller.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
 
 class FollowTagSortPage extends StatefulWidget {
   const FollowTagSortPage({super.key, required this.controller});
@@ -22,6 +23,14 @@ class _FollowTagSortPageState extends State<FollowTagSortPage>
   final List<MemberTagItemModel> _defTags = <MemberTagItemModel>[];
   final List<MemberTagItemModel> _customTags = <MemberTagItemModel>[];
 
+  late EdgeInsets padding;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    padding = .only(bottom: MediaQuery.viewPaddingOf(context).bottom + 100);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -36,8 +45,7 @@ class _FollowTagSortPageState extends State<FollowTagSortPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
+    return SimpleScaffold(
       appBar: AppBar(
         title: const Text('关注分组排序'),
         actions: _customTags.isNotEmpty
@@ -81,9 +89,7 @@ class _FollowTagSortPageState extends State<FollowTagSortPage>
       onReorderItem: onReorderItem,
       proxyDecorator: proxyDecorator,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-      ),
+      padding: padding,
       header: Column(
         children: _defTags.map((e) => _buildItem(e, enabled: false)).toList(),
       ),

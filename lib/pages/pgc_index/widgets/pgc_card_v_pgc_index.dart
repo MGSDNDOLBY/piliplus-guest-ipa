@@ -6,7 +6,7 @@ import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_index_result/list.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // 视频卡片 - 垂直布局
 class PgcCardVPgcIndex extends StatelessWidget {
@@ -17,12 +17,10 @@ class PgcCardVPgcIndex extends StatelessWidget {
 
   final PgcIndexItem item;
 
+  void onLongPress() => showPgcCover(title: item.title, cover: item.cover);
+
   @override
   Widget build(BuildContext context) {
-    void onLongPress() => imageSaveDialog(
-      title: item.title,
-      cover: item.cover,
-    );
     return Card(
       shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
       child: InkWell(
@@ -33,39 +31,32 @@ class PgcCardVPgcIndex extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AspectRatio(
-              aspectRatio: 0.75,
-              child: LayoutBuilder(
-                builder: (context, boxConstraints) {
-                  final double maxWidth = boxConstraints.maxWidth;
-                  final double maxHeight = boxConstraints.maxHeight;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      NetworkImgLayer(
-                        src: item.cover,
-                        width: maxWidth,
-                        height: maxHeight,
-                      ),
-                      PBadge(
-                        text: item.badge,
-                        top: 6,
-                        right: 6,
-                        bottom: null,
-                        left: null,
-                      ),
-                      PBadge(
-                        text: item.order,
-                        top: null,
-                        right: null,
-                        bottom: 6,
-                        left: 6,
-                        type: PBadgeType.gray,
-                      ),
-                    ],
-                  );
-                },
-              ),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AspectRatio(
+                  aspectRatio: Style.aspectRatio3x4,
+                  child: NetworkImgLayer.adaptive(
+                    src: item.cover,
+                    borderRadius: Style.mdRadius,
+                  ),
+                ),
+                PBadge(
+                  text: item.badge,
+                  top: 6,
+                  right: 6,
+                  bottom: null,
+                  left: null,
+                ),
+                PBadge(
+                  text: item.order,
+                  top: null,
+                  right: null,
+                  bottom: 6,
+                  left: 6,
+                  type: PBadgeType.gray,
+                ),
+              ],
             ),
             content(context),
           ],

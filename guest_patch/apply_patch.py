@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把「本地游客模式」补丁应用到 PiliPlus 2.0.9.2 源码树。
+"""把「本地游客模式」补丁应用到 PiliPlus 2.2.2 源码树。
 
 用法:
     python apply_patch.py <源码根目录>
@@ -28,11 +28,9 @@ REPLACES = [
     ),
     (
         "lib/main.dart",
-        "    exit(0);\n  }\n"
-        "  ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;",
-        "    exit(0);\n  }\n"
+        "  ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;\n",
         "  GuestMode.install();\n"
-        "  ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;",
+        "  ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;\n",
     ),
     # ---------------------------------------------------------------- init.dart
     (
@@ -45,7 +43,12 @@ REPLACES = [
         "lib/http/init.dart",
         "    // 先于其他Interceptor\n",
         "    // 本地游客模式：收藏/关注接口分流到本地数据（必须最先执行）\n"
-        "    dio.interceptors.add(GuestInterceptor());\n\n"
+        "    dio.interceptors.add(GuestInterceptor());\n"
+        "    GuestApi.remoteFetcher ??= (path, query) async {\n"
+        "      final res = await dio.get(path, queryParameters: query);\n"
+        "      final data = res.data;\n"
+        "      return data is Map ? Map<String, dynamic>.from(data) : null;\n"
+        "    };\n\n"
         "    // 先于其他Interceptor\n",
     ),
     # ---------------------------------------------------------------- accounts.dart
@@ -80,22 +83,6 @@ REPLACES = [
         'lib/utils/wbi_sign.dart',
         '  static FutureOr<String> getWbiKeys() {\n    final nowDate = DateTime.now();\n    if (DateTime.fromMillisecondsSinceEpoch(\n          _localCache.get(LocalCacheKey.timeStamp, defaultValue: 0) as int,\n        ).day ==\n        nowDate.day) {\n      final String? mixinKey = _localCache.get(LocalCacheKey.mixinKey);\n      if (mixinKey != null) return mixinKey;\n      return _future ??= _getWbiKeys();\n    } else {\n      return _future = _localCache\n          .put(LocalCacheKey.timeStamp, nowDate.millisecondsSinceEpoch)\n          .then((_) => _getWbiKeys());\n    }\n  }\n',
         '  static Future<String> _refreshWbiKeys(int timestamp) async {\n    try {\n      final mixinKey = await _getWbiKeys();\n      // 只有拿到有效密钥才记录日期，否则下次调用还能重试，不把空/旧密钥锁死一整天\n      if (mixinKey.isNotEmpty) {\n        await _localCache.put(LocalCacheKey.timeStamp, timestamp);\n      }\n      return mixinKey;\n    } finally {\n      _future = null;\n    }\n  }\n\n  static FutureOr<String> getWbiKeys() {\n    final nowDate = DateTime.now();\n    if (DateTime.fromMillisecondsSinceEpoch(\n          _localCache.get(LocalCacheKey.timeStamp, defaultValue: 0) as int,\n        ).day ==\n        nowDate.day) {\n      final String? mixinKey = _localCache.get(LocalCacheKey.mixinKey);\n      if (mixinKey != null && mixinKey.isNotEmpty) return mixinKey;\n      return _future ??= _refreshWbiKeys(nowDate.millisecondsSinceEpoch);\n    } else {\n      return _future = _refreshWbiKeys(nowDate.millisecondsSinceEpoch);\n    }\n  }\n',
-    ),
-    # ---------------------------------------------------------------- 匿名 CDN 端口修复
-    (
-        'lib/utils/video_utils.dart',
-        '  static String getCdnUrl(\n',
-        "  /// 切换 CDN 主机时同时重置端口。\n  ///\n  /// 匿名（未登录）playurl 返回的地址经常带在 PCDN 节点端口上，例如\n  /// `https://xxx.mcdn.bilivideo.cn:8082/v1/resource/...` 或\n  /// `https://xxx.edge.xxx.cn:4483/upgcxcode/...`。\n  /// `Uri.replace(host: ...)` 会保留原端口，换成 upos 官方节点后 4483/8082 不通，\n  /// 播放器一直卡在「加载中...」。这里统一改为标准端口。\n  static Uri _rewriteHost(Uri uri, String host) => uri.replace(\n    host: host,\n    port: uri.scheme == 'https' ? 443 : 80,\n  );\n\n  static String getCdnUrl(\n",
-    ),
-    (
-        'lib/utils/video_utils.dart',
-        '          return uri.replace(host: defaultCDNService.host).toString();\n',
-        '          return _rewriteHost(uri, defaultCDNService.host!).toString();\n',
-    ),
-    (
-        'lib/utils/video_utils.dart',
-        '        : Uri.parse(mcdnUpgcxcode)\n              .replace(host: defaultCDNService.host ?? CDNService.ali.host)\n              .toString();',
-        '        : _rewriteHost(\n            Uri.parse(mcdnUpgcxcode),\n            defaultCDNService.host ?? CDNService.ali.host!,\n          ).toString();',
     ),
 ]
 
@@ -151,7 +138,14 @@ final class GuestAccount extends Account {
   final Map<String, String> headers = Constants.baseHeaders;
 
   @override
-  final Map<String, String> grpcHeaders = GrpcHeaders.newHeaders();
+  late final Map<String, String> grpcHeaders = GrpcHeaders.newHeaders(this);
+
+  /// 复用匿名账号的 buvid（风控指纹），避免父类默认实现抛 UnimplementedError。
+  @override
+  String get buvid => AnonymousAccount().buvid;
+
+  @override
+  set buvid(String value) {}
 
   @override
   Future<void> delete() => Future.value();

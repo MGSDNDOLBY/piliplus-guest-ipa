@@ -3,8 +3,8 @@ import 'dart:math' show max;
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/gestures.dart' show HorizontalDragGestureRecognizer;
-import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
 
 abstract class CommonSlidePage extends StatefulWidget {
   const CommonSlidePage({super.key, this.enableSlide = true});
@@ -15,8 +15,11 @@ abstract class CommonSlidePage extends StatefulWidget {
 mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
   static const double offset = 30.0;
   double? _downDx;
+
+  double get width => (context.findRenderObject() as RenderBox).size.width;
+
   late double _maxWidth;
-  double get maxWidth => _maxWidth;
+
   late bool _isRTL = false;
   late final bool enableSlide;
   late final AnimationController _animController;
@@ -24,12 +27,30 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
 
   static bool slideDismissReplyPage = Pref.slideDismissReplyPage;
 
-  bool isDxAllowed(double dx) {
+  bool isTabBarDxAllowed(double dx) {
+    _maxWidth = width;
     return enableSlide
         ? dx > CommonSlideMixin.offset &&
-              dx < maxWidth - CommonSlideMixin.offset
+              dx < _maxWidth - CommonSlideMixin.offset
         : true;
   }
+
+  bool _isSlideDxAllowed(double dx) {
+    _maxWidth = width;
+    final isLTR = dx <= offset;
+    final isRTL = dx >= _maxWidth - offset;
+    if (isLTR || isRTL) {
+      _isRTL = isRTL;
+      return true;
+    }
+    return false;
+  }
+
+  TabBarDragGestureRecognizer horizontalDragGestureRecognizer() {
+    return TabBarDragGestureRecognizer(isDxAllowed: isTabBarDxAllowed);
+  }
+
+  late ThemeData theme;
 
   @override
   void initState() {
@@ -41,22 +62,18 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
         reverseDuration: const Duration(milliseconds: 500),
       );
       _slideDragGestureRecognizer =
-          SlideDragGestureRecognizer(
-              isDxAllowed: (double dx) {
-                final isLTR = dx <= offset;
-                final isRTL = dx >= _maxWidth - offset;
-                if (isLTR || isRTL) {
-                  _isRTL = isRTL;
-                  return true;
-                }
-                return false;
-              },
-            )
+          SlideDragGestureRecognizer(isDxAllowed: _isSlideDxAllowed)
             ..onStart = _onDragStart
             ..onUpdate = _onDragUpdate
             ..onEnd = _onDragEnd
             ..onCancel = _onDragEnd;
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    theme = Theme.of(context);
   }
 
   @override
@@ -71,31 +88,23 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     if (enableSlide) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          _maxWidth = constraints.maxWidth;
-          return AnimatedBuilder(
-            animation: _animController,
-            builder: (context, child) {
-              return Align(
-                alignment: AlignmentDirectional.topStart,
-                heightFactor: 1 - _animController.value,
-                child: child,
-              );
-            },
-            child: buildPage(theme),
-          );
-        },
+      return AnimatedBuilder(
+        animation: _animController,
+        builder: (context, child) => Align(
+          alignment: .topStart,
+          heightFactor: 1 - _animController.value,
+          child: child,
+        ),
+        child: buildPage(),
       );
     }
-    return buildPage(theme);
+    return buildPage();
   }
 
-  Widget buildPage(ThemeData theme);
+  Widget buildPage();
 
-  Widget buildList(ThemeData theme) => throw UnimplementedError();
+  Widget buildList() => throw UnimplementedError();
 
   void _onDragEnd([_]) {
     if (_downDx == null) return;
@@ -119,9 +128,9 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
     _animController.value = max(0, _isRTL ? from - to : to - from) / _maxWidth;
   }
 
-  Widget slideList(ThemeData theme) => Listener(
+  Widget slideList() => Listener(
     onPointerDown: (event) => _slideDragGestureRecognizer?.addPointer(event),
-    child: buildList(theme),
+    child: buildList(),
   );
 }
 

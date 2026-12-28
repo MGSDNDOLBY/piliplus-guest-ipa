@@ -12,7 +12,7 @@ import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class MemberCoinLikeItem extends StatelessWidget {
   final CoinLikeArcItem item;
@@ -30,7 +30,6 @@ class MemberCoinLikeItem extends StatelessWidget {
       aid: item.param,
     );
     return Card(
-      clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: () async {
           if (item.isPgc == true) {
@@ -56,47 +55,40 @@ class MemberCoinLikeItem extends StatelessWidget {
         },
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
+        borderRadius: const .all(.circular(12)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AspectRatio(
-              aspectRatio: Style.aspectRatio,
-              child: LayoutBuilder(
-                builder: (context, boxConstraints) {
-                  double maxWidth = boxConstraints.maxWidth;
-                  double maxHeight = boxConstraints.maxHeight;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      NetworkImgLayer(
-                        src: item.cover,
-                        width: maxWidth,
-                        height: maxHeight,
-                        type: .emote,
-                      ),
-                      if (item.isCooperation == true)
-                        const PBadge(
-                          text: '合作',
-                          top: 6,
-                          right: 6,
-                        )
-                      else if (item.isSteins == true)
-                        const PBadge(
-                          text: '互动',
-                          top: 6,
-                          right: 6,
-                        ),
-                      if (item.duration != null && item.duration! > 0)
-                        PBadge(
-                          bottom: 6,
-                          right: 6,
-                          type: PBadgeType.gray,
-                          text: DurationUtils.formatDuration(item.duration),
-                        ),
-                    ],
-                  );
-                },
-              ),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AspectRatio(
+                  aspectRatio: Style.aspectRatio,
+                  child: NetworkImgLayer.adaptive(
+                    src: item.cover,
+                    borderRadius: const .vertical(top: .circular(12)),
+                  ),
+                ),
+                if (item.isCooperation == true)
+                  const PBadge(
+                    text: '合作',
+                    top: 6,
+                    right: 6,
+                  )
+                else if (item.isSteins == true)
+                  const PBadge(
+                    text: '互动',
+                    top: 6,
+                    right: 6,
+                  ),
+                if (item.duration != null && item.duration! > 0)
+                  PBadge(
+                    bottom: 6,
+                    right: 6,
+                    type: PBadgeType.gray,
+                    text: DurationUtils.formatDuration(item.duration),
+                  ),
+              ],
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(5, 6, 0, 0),

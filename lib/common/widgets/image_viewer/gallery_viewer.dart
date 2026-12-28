@@ -15,18 +15,23 @@
  * along with PiliPlus.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:async';
 import 'dart:io' show File, Platform;
 
 import 'package:PiliPlus/common/widgets/colored_box_transition.dart';
-import 'package:PiliPlus/common/widgets/flutter/page/page_view.dart';
+import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
+import 'package:PiliPlus/common/widgets/gesture/image_double_tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/gesture/image_horizontal_drag_gesture_recognizer.dart';
+import 'package:PiliPlus/common/widgets/gesture/image_tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/image.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/loading_indicator.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/viewer.dart';
-import 'package:PiliPlus/common/widgets/scroll_physics.dart';
+import 'package:PiliPlus/common/widgets/scroll_physics.dart'
+    show tabBarScrollPhysics;
 import 'package:PiliPlus/main.dart' show tmpPadding;
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/simple_video_texture.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
@@ -37,11 +42,10 @@ import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
-import 'package:easy_debounce/easy_throttle.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' hide Image, PageView;
+import 'package:flutter/gestures.dart' show LongPressGestureRecognizer;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart' hide Image, LoadingIndicator;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -59,6 +63,7 @@ class GalleryViewer extends StatefulWidget {
     this.initIndex = 0,
     this.onPageChanged,
     this.tag = '',
+    this.hideSystemBar = true,
   });
 
   final double minScale;
@@ -68,6 +73,7 @@ class GalleryViewer extends StatefulWidget {
   final int initIndex;
   final ValueChanged<int>? onPageChanged;
   final String tag;
+  final bool hideSystemBar;
 
   @override
   State<GalleryViewer> createState() => _GalleryViewerState();
@@ -78,7 +84,6 @@ class _GalleryViewerState extends State<GalleryViewer>
   late Size _containerSize;
   late final int _quality;
   late final RxInt _currIndex;
-  GlobalKey? _key;
   EdgeInsets? _padding;
 
   late bool _hasInit = false;
@@ -87,10 +92,14 @@ class _GalleryViewerState extends State<GalleryViewer>
 
   late final PageController _pageController;
 
-  late final TapGestureRecognizer _tapGestureRecognizer;
-  late final DoubleTapGestureRecognizer _doubleTapGestureRecognizer;
+  late final ImageTapGestureRecognizer _tapGestureRecognizer;
+  late final ImageDoubleTapGestureRecognizer _doubleTapGestureRecognizer;
   late final ImageHorizontalDragGestureRecognizer
   _horizontalDragGestureRecognizer;
+  ImageHorizontalDragGestureRecognizer horizontalDragGestureRecognizer() {
+    return _horizontalDragGestureRecognizer;
+  }
+
   late final LongPressGestureRecognizer _longPressGestureRecognizer;
 
   late final AnimationController _animateController;
@@ -102,7 +111,7 @@ class _GalleryViewerState extends State<GalleryViewer>
 
   String _getActualUrl(String url) {
     return _quality != 100
-        ? ImageUtils.thumbnailUrl(url, _quality)
+        ? ImageUtils.thumbnailUrl(url, quality: _quality)
         : url.http2https;
   }
 
@@ -131,21 +140,16 @@ class _GalleryViewerState extends State<GalleryViewer>
     final item = widget.sources[widget.initIndex];
     _playIfNeeded(item);
 
-    if (!item.isLongPic) {
-      _key = GlobalKey();
-      WidgetsBinding.instance.addPostFrameCallback((_) => _key = null);
-    }
-
     _pageController = PageController(initialPage: widget.initIndex);
 
     final gestureSettings = MediaQuery.maybeGestureSettingsOf(Get.context!);
-    _tapGestureRecognizer = TapGestureRecognizer()
+    _tapGestureRecognizer = ImageTapGestureRecognizer()
       // ..onTap = _onTap
       ..gestureSettings = gestureSettings;
     if (PlatformUtils.isDesktop) {
       _tapGestureRecognizer.onSecondaryTapUp = _showDesktopMenu;
     }
-    _doubleTapGestureRecognizer = DoubleTapGestureRecognizer()
+    _doubleTapGestureRecognizer = ImageDoubleTapGestureRecognizer()
       ..onDoubleTap = () {}
       ..gestureSettings = gestureSettings;
     _horizontalDragGestureRecognizer = ImageHorizontalDragGestureRecognizer();
@@ -153,7 +157,7 @@ class _GalleryViewerState extends State<GalleryViewer>
       ..onLongPress = _onLongPress
       ..gestureSettings = gestureSettings;
 
-    Future.delayed(const Duration(milliseconds: 300), () {
+    Timer(const Duration(milliseconds: 300), () {
       if (mounted) {
         _tapGestureRecognizer.onTap = _onTap;
       }
@@ -177,6 +181,10 @@ class _GalleryViewerState extends State<GalleryViewer>
   late final bool _hideSystemBar;
 
   void _initHideSystemBar() {
+    if (!widget.hideSystemBar) {
+      _hideSystemBar = false;
+      return;
+    }
     if (Platform.isAndroid) {
       if (showSystemBar_) {
         final size = DeviceUtils.size;
@@ -203,11 +211,7 @@ class _GalleryViewerState extends State<GalleryViewer>
       _initHideSystemBar();
       if (_hideSystemBar) {
         tmpPadding = padding;
-        hideSystemBar()!.whenComplete(
-          () => WidgetsBinding.instance.addPostFrameCallback(
-            (_) => tmpPadding = null,
-          ),
-        );
+        hideSystemBar();
       }
     }
   }
@@ -299,7 +303,7 @@ class _GalleryViewerState extends State<GalleryViewer>
         }
       }
     }
-    Future.delayed(const Duration(milliseconds: 200), _currIndex.close);
+    Timer(const Duration(milliseconds: 200), _currIndex.close);
     super.dispose();
     if (_hideSystemBar) {
       showSystemBar();
@@ -330,16 +334,16 @@ class _GalleryViewerState extends State<GalleryViewer>
                 alignment: .topLeft,
                 animation: _animateController,
                 onTransform: _onTransform,
-                child: PageView<ImageHorizontalDragGestureRecognizer>.builder(
+                child: PageView.builder(
                   controller: _pageController,
                   onPageChanged: _onPageChanged,
-                  physics: const CustomTabBarViewScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: tabBarScrollPhysics,
                   ),
                   itemCount: widget.sources.length,
                   itemBuilder: _itemBuilder,
-                  horizontalDragGestureRecognizer: () =>
-                      _horizontalDragGestureRecognizer,
+                  horizontalDragGestureRecognizer:
+                      horizontalDragGestureRecognizer,
                 ),
               );
             },
@@ -419,7 +423,7 @@ class _GalleryViewerState extends State<GalleryViewer>
     switch (item.sourceType) {
       case SourceType.fileImage:
         child = Image.file(
-          key: _key,
+          placeholder: null,
           File(item.url),
           filterQuality: .low,
           minScale: widget.minScale,
@@ -435,7 +439,6 @@ class _GalleryViewerState extends State<GalleryViewer>
       case SourceType.networkImage:
         final isLongPic = item.isLongPic;
         child = Image(
-          key: _key,
           image: CachedNetworkImageProvider(_getActualUrl(item.url)),
           minScale: widget.minScale,
           maxScale: widget.maxScale,
@@ -443,57 +446,21 @@ class _GalleryViewerState extends State<GalleryViewer>
           doubleTapGestureRecognizer: _doubleTapGestureRecognizer,
           horizontalDragGestureRecognizer: _horizontalDragGestureRecognizer,
           onChangePage: _onChangePage,
-          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-            if (wasSynchronouslyLoaded) {
-              return child;
-            }
-            if (frame == null) {
-              if (widget.quality == _quality) {
-                return child;
-              } else {
-                return Image(
-                  image: ResizeImage.resizeIfNeeded(
-                    _containerSize.width.cacheSize(context),
-                    null,
-                    CachedNetworkImageProvider(
-                      ImageUtils.thumbnailUrl(item.url, widget.quality),
-                    ),
-                  ),
-                  minScale: widget.minScale,
-                  maxScale: widget.maxScale,
-                  containerSize: _containerSize,
-                  onDragStart: null,
-                  onDragUpdate: null,
-                  onDragEnd: null,
-                  doubleTapGestureRecognizer: _doubleTapGestureRecognizer,
-                  horizontalDragGestureRecognizer:
-                      _horizontalDragGestureRecognizer,
-                  onChangePage: _onChangePage,
-                );
-                // final isLongPic = item.isLongPic;
-                // return CachedNetworkImage(
-                //   fadeInDuration: Duration.zero,
-                //   fadeOutDuration: Duration.zero,
-                //   // fit: isLongPic ? .fitWidth : null,
-                //   // alignment: isLongPic ? .topCenter : .center,
-                //   imageUrl: ImageUtils.thumbnailUrl(item.url, widget.quality),
-                //   placeholder: (_, _) => const SizedBox.expand(),
-                // );
-              }
-            }
-            return child;
-          },
-          loadingBuilder: loadingBuilder,
+          progressBuilder: loadingBuilder,
           onDragStart: _onDragStart,
           onDragUpdate: _onDragUpdate,
           onDragEnd: _onDragEnd,
+          placeholder: widget.quality == _quality
+              ? null
+              : CachedNetworkImageProvider(
+                  ImageUtils.thumbnailUrl(item.url, quality: widget.quality),
+                ),
         );
         if (isLongPic) {
           return child;
         }
       case SourceType.livePhoto:
         child = Obx(
-          key: _key,
           () => _currIndex.value == index && _videoController != null
               ? Viewer(
                   minScale: widget.minScale,
@@ -508,10 +475,7 @@ class _GalleryViewerState extends State<GalleryViewer>
                       _horizontalDragGestureRecognizer,
                   onChangePage: _onChangePage,
                   child: FittedBox(
-                    child: SimpleVideo(
-                      controller: _videoController!,
-                      fill: Colors.transparent,
-                    ),
+                    child: simpleVideo(controller: _videoController!),
                   ),
                 )
               : const SizedBox.shrink(),
@@ -520,12 +484,15 @@ class _GalleryViewerState extends State<GalleryViewer>
     return Hero(tag: '${item.url}${widget.tag}', child: child);
   }
 
+  static const Duration _kTapDiff = Duration(milliseconds: 300);
+
   void _onTap() {
-    EasyThrottle.throttle(
-      'VIEWER_TAP',
-      const Duration(milliseconds: 555),
-      Get.back,
-    );
+    if (_tapGestureRecognizer.timeStamp -
+            _doubleTapGestureRecognizer.timeStamp <
+        _kTapDiff) {
+      return;
+    }
+    Get.back();
   }
 
   void _onLongPress() {
@@ -534,76 +501,67 @@ class _GalleryViewerState extends State<GalleryViewer>
     HapticFeedback.mediumImpact();
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => SimpleDialog(
         clipBehavior: Clip.hardEdge,
         contentPadding: const EdgeInsets.symmetric(vertical: 12),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (PlatformUtils.isMobile)
-              ListTile(
-                onTap: () {
-                  Get.back();
-                  ImageUtils.onShareImg(item.url);
-                },
-                dense: true,
-                title: const Text('分享', style: TextStyle(fontSize: 14)),
-              ),
-            ListTile(
-              onTap: () {
+        children: [
+          if (PlatformUtils.isMobile)
+            DialogOption(
+              onPressed: () {
                 Get.back();
-                Utils.copyText(item.url);
+                ImageUtils.onShareImg(item.url);
               },
-              dense: true,
-              title: const Text('复制链接', style: TextStyle(fontSize: 14)),
+              child: const Text('分享', style: TextStyle(fontSize: 14)),
             ),
-            ListTile(
-              onTap: () {
+          DialogOption(
+            onPressed: () {
+              Get.back();
+              Utils.copyText(item.url);
+            },
+            child: const Text('复制链接', style: TextStyle(fontSize: 14)),
+          ),
+          DialogOption(
+            onPressed: () {
+              Get.back();
+              ImageUtils.downloadImg([item.url]);
+            },
+            child: const Text('保存图片', style: TextStyle(fontSize: 14)),
+          ),
+          if (PlatformUtils.isDesktop)
+            DialogOption(
+              onPressed: () {
                 Get.back();
-                ImageUtils.downloadImg([item.url]);
+                PageUtils.launchURL(item.url);
               },
-              dense: true,
-              title: const Text('保存图片', style: TextStyle(fontSize: 14)),
+              child: const Text('网页打开', style: TextStyle(fontSize: 14)),
             ),
-            if (PlatformUtils.isDesktop)
-              ListTile(
-                onTap: () {
-                  Get.back();
-                  PageUtils.launchURL(item.url);
-                },
-                dense: true,
-                title: const Text('网页打开', style: TextStyle(fontSize: 14)),
-              )
-            else if (widget.sources.length > 1)
-              ListTile(
-                onTap: () {
-                  Get.back();
-                  ImageUtils.downloadImg(
-                    widget.sources.map((item) => item.url).toList(),
-                  );
-                },
-                dense: true,
-                title: const Text('保存全部图片', style: TextStyle(fontSize: 14)),
+          if (widget.sources.length > 1)
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                ImageUtils.downloadImg(
+                  widget.sources.map((item) => item.url).toList(),
+                );
+              },
+              child: const Text('保存全部图片', style: TextStyle(fontSize: 14)),
+            ),
+          if (item.sourceType == SourceType.livePhoto)
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                ImageUtils.downloadLivePhoto(
+                  url: item.url,
+                  liveUrl: item.liveUrl!,
+                  width: item.width!,
+                  height: item.height!,
+                );
+              },
+              child: Text(
+                '保存${Platform.isIOS ? ' Live Photo' : '视频'}',
+                style: const TextStyle(fontSize: 14),
               ),
-            if (item.sourceType == SourceType.livePhoto)
-              ListTile(
-                onTap: () {
-                  Get.back();
-                  ImageUtils.downloadLivePhoto(
-                    url: item.url,
-                    liveUrl: item.liveUrl!,
-                    width: item.width!,
-                    height: item.height!,
-                  );
-                },
-                dense: true,
-                title: Text(
-                  '保存${Platform.isIOS ? ' Live Photo' : '视频'}',
-                  style: const TextStyle(fontSize: 14),
-                ),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -617,19 +575,27 @@ class _GalleryViewerState extends State<GalleryViewer>
       items: [
         PopupMenuItem(
           height: 42,
-          onTap: () => Utils.copyText(item.url),
-          child: const Text('复制链接', style: TextStyle(fontSize: 14)),
+          onTap: () => ImageUtils.downloadImg([item.url]),
+          child: const Text('保存图片', style: TextStyle(fontSize: 14)),
         ),
         PopupMenuItem(
           height: 42,
-          onTap: () => ImageUtils.downloadImg([item.url]),
-          child: const Text('保存图片', style: TextStyle(fontSize: 14)),
+          onTap: () => Utils.copyText(item.url),
+          child: const Text('复制链接', style: TextStyle(fontSize: 14)),
         ),
         PopupMenuItem(
           height: 42,
           onTap: () => PageUtils.launchURL(item.url),
           child: const Text('网页打开', style: TextStyle(fontSize: 14)),
         ),
+        if (widget.sources.length > 1)
+          PopupMenuItem(
+            height: 42,
+            onTap: () => ImageUtils.downloadImg(
+              widget.sources.map((item) => item.url).toList(),
+            ),
+            child: const Text('保存全部图片', style: TextStyle(fontSize: 14)),
+          ),
         if (item.sourceType == SourceType.livePhoto)
           PopupMenuItem(
             height: 42,
@@ -645,30 +611,23 @@ class _GalleryViewerState extends State<GalleryViewer>
     );
   }
 
-  Widget loadingBuilder(
+  Widget? loadingBuilder(
     BuildContext context,
-    Widget child,
     ImageChunkEvent? loadingProgress,
   ) {
-    return Stack(
-      fit: .expand,
-      alignment: .center,
-      clipBehavior: .none,
-      children: [
-        child,
-        if (loadingProgress != null &&
-            loadingProgress.expectedTotalBytes != null &&
-            loadingProgress.cumulativeBytesLoaded !=
-                loadingProgress.expectedTotalBytes)
-          Center(
-            child: LoadingIndicator(
-              size: 39.4,
-              progress:
-                  loadingProgress.cumulativeBytesLoaded /
-                  loadingProgress.expectedTotalBytes!,
-            ),
-          ),
-      ],
-    );
+    if (loadingProgress != null &&
+        loadingProgress.expectedTotalBytes != null &&
+        loadingProgress.cumulativeBytesLoaded !=
+            loadingProgress.expectedTotalBytes) {
+      return Center(
+        child: LoadingIndicator(
+          size: 39.4,
+          progress:
+              loadingProgress.cumulativeBytesLoaded /
+              loadingProgress.expectedTotalBytes!,
+        ),
+      );
+    }
+    return null;
   }
 }

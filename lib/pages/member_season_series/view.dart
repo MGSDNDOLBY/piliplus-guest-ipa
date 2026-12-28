@@ -1,5 +1,8 @@
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/scroll_physics.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/member/contribute_type.dart';
 import 'package:PiliPlus/models_new/space/space_season_series/season.dart'
@@ -8,8 +11,8 @@ import 'package:PiliPlus/pages/member_season_series/controller.dart';
 import 'package:PiliPlus/pages/member_season_series/widget/season_series_card.dart';
 import 'package:PiliPlus/pages/member_video/view.dart';
 import 'package:PiliPlus/utils/grid.dart';
-import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SeasonSeriesPage extends StatefulWidget {
   const SeasonSeriesPage({
@@ -45,11 +48,9 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
   Widget build(BuildContext context) {
     super.build(context);
     return CustomScrollView(
+      physics: platformAlwaysClampingPhysics,
       slivers: [
-        SliverPadding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-          ),
+        ViewSliverSafeArea.bottom(
           sliver: Obx(
             () => _buildBody(_controller.loadingState.value),
           ),
@@ -78,10 +79,9 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
                           ? item.meta!.seasonId
                           : item.meta!.seriesId;
                       Get.to(
-                        Scaffold(
-                          resizeToAvoidBottomInset: false,
+                        SimpleScaffold(
                           appBar: AppBar(title: Text(item.meta!.name!)),
-                          body: ViewSafeArea(
+                          body: ViewSafeArea.horizontal(
                             child: MemberVideo(
                               type: isSeason
                                   ? ContributeType.season

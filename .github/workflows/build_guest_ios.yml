@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       build_number:
-        description: "CFBundleVersion (原包为 5051，建议更大以便覆盖安装)"
+        description: "CFBundleVersion (需大于上一版 5055，便于覆盖安装)"
         required: false
-        default: "5052"
+        default: "5056"
         type: string
 
 jobs:
@@ -36,9 +36,9 @@ jobs:
       - name: Set version
         shell: bash
         run: |
-          BN="${{ github.event.inputs.build_number || '5052' }}"
-          sed -i '' "s/^version: .*/version: 2.0.9+$BN/" pubspec.yaml
-          printf '{"pili.name":"2.0.9","pili.code":%s,"pili.hash":"guest-local","pili.time":0}\n' "$BN" > pili_release.json
+          BN="${{ github.event.inputs.build_number || '5056' }}"
+          sed -i '' "s/^version: .*/version: 2.2.2+$BN/" pubspec.yaml
+          printf '{"pili.name":"2.2.2","pili.code":%s,"pili.hash":"guest-local","pili.time":0}\n' "$BN" > pili_release.json
           echo "version: $(grep '^version:' pubspec.yaml)"
 
       - name: Fix broken Android-only git dependency (fork main branch deleted)
@@ -56,11 +56,11 @@ jobs:
           ln -sf ./build/ios/iphoneos Payload
           # make AltSign happy...
           find Payload/Runner.app/Frameworks -type d -name "*.framework" -exec codesign --force --sign - --preserve-metadata=identifier,entitlements {} \;
-          zip -r9 PiliPlus_ios_2.0.9_guest.ipa Payload/Runner.app
+          zip -r9 PiliPlus_ios_2.2.2_guest.ipa Payload/Runner.app
 
       - name: Upload IPA
         uses: actions/upload-artifact@v7
         with:
           archive: false
           name: iOS-guest-unsigned
-          path: PiliPlus_ios_2.0.9_guest.ipa
+          path: PiliPlus_ios_2.2.2_guest.ipa

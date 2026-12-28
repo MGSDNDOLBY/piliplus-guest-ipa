@@ -2,17 +2,24 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:PiliPlus/common/widgets/badge.dart';
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
+import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero.dart';
 import 'package:PiliPlus/common/widgets/marquee.dart';
+import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
+import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/selection_text.dart';
+import 'package:PiliPlus/common/widgets/sliver/sliver_to_box_adapter.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/music.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/music/bgm_detail.dart';
 import 'package:PiliPlus/pages/common/dyn/common_dyn_page.dart';
+import 'package:PiliPlus/pages/common/dyn/dyn_layout.dart';
 import 'package:PiliPlus/pages/music/controller.dart';
 import 'package:PiliPlus/pages/music/video/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -22,16 +29,15 @@ import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
-import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
 
 class MusicDetailPage extends StatefulWidget {
   const MusicDetailPage({super.key});
@@ -52,18 +58,10 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      appBar: _buildAppBar(),
-      body: Padding(
-        padding: EdgeInsets.only(left: padding.left, right: padding.right),
-        child: isPortrait
-            ? refreshIndicator(
-                onRefresh: controller.onRefresh,
-                child: _buildBody(theme),
-              )
-            : _buildBody(theme),
+    return fabAnimWrapper(
+      child: SimpleScaffold(
+        appBar: _buildAppBar(),
+        body: ViewSafeArea.horizontal(child: _buildBody()),
       ),
     );
   }
@@ -99,116 +97,72 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
         },
       ),
     ),
-    actions: isPortrait
-        ? null
-        : [
-            ratioWidget(maxWidth),
-            const SizedBox(width: 16),
-          ],
+    actions: isPortrait ? null : [ratioWidget(), const SizedBox(width: 16)],
   );
 
-  Widget _buildBody(ThemeData theme) => Obx(() {
+  Widget _buildBody() => Obx(() {
     switch (controller.infoState.value) {
       case Success(:final response):
-        double padding = max(maxWidth / 2 - Grid.smallCardWidth, 0);
         final Widget child;
         if (isPortrait) {
-          child = Padding(
-            padding: EdgeInsets.symmetric(horizontal: padding),
-            child: CustomScrollView(
-              controller: scrollController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                SliverToBoxAdapter(
-                  child: _buildCard(theme, response, maxWidth),
-                ),
-                SliverToBoxAdapter(
-                  child: _buildChart(theme, response, maxWidth),
-                ),
-                buildReplyHeader(theme),
-                Obx(() => replyList(theme, controller.loadingState.value)),
-              ],
+          child = refreshIndicator(
+            onRefresh: controller.onRefresh,
+            child: DynLayout(
+              left: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxWithOffsetAdapter(
+                    offset: 45,
+                    onVisibilityChanged: controller.showTitle.call,
+                    child: _buildCard(response),
+                  ),
+                  SliverToBoxAdapter(child: _buildChart(response)),
+                  buildReplyHeader(),
+                  Obx(() => replyList(controller.loadingState.value)),
+                ],
+              ),
             ),
           );
         } else {
-          padding = padding / 4;
-          final flex = controller.ratio[0].toInt();
-          final flex1 = controller.ratio[1].toInt();
-          final leftWidth =
-              (maxWidth - this.padding.horizontal) * (flex / (flex + flex1)) -
-              padding;
-          child = Row(
-            children: [
-              Expanded(
-                flex: flex,
+          child = DynLayout(
+            left: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(child: _buildCard(response)),
+                SliverToBoxAdapter(child: _buildChart(response)),
+                const ViewSliverSafeArea.bottom(),
+              ],
+            ),
+            right: MiniScaffold(
+              body: refreshIndicator(
+                onRefresh: controller.onRefresh,
                 child: CustomScrollView(
-                  controller: scrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.only(
-                        left: padding,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: _buildCard(theme, response, leftWidth),
-                      ),
-                    ),
-                    SliverPadding(
-                      padding: EdgeInsets.only(
-                        left: padding,
-                        bottom: this.padding.bottom + 100,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: _buildChart(theme, response, leftWidth),
-                      ),
+                    buildReplyHeader(),
+                    Obx(
+                      () => replyList(controller.loadingState.value),
                     ),
                   ],
                 ),
               ),
-              Expanded(
-                flex: flex1,
-                child: Padding(
-                  padding: EdgeInsets.only(right: padding),
-                  child: Scaffold(
-                    backgroundColor: Colors.transparent,
-                    resizeToAvoidBottomInset: false,
-                    body: refreshIndicator(
-                      onRefresh: controller.onRefresh,
-                      child: CustomScrollView(
-                        controller: scrollController,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        slivers: [
-                          buildReplyHeader(theme),
-                          Obx(
-                            () =>
-                                replyList(theme, controller.loadingState.value),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
+            ratio: controller.ratio,
           );
         }
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            child,
-            _buildBottom(theme, response),
-          ],
+        return ScaffoldLayout(
+          body: child,
+          fab: _buildBottom(response),
         );
       default:
         return const SizedBox.shrink();
     }
   });
 
-  Widget _buildBottom(ThemeData theme, MusicDetail item) {
+  Widget _buildBottom(MusicDetail item) {
     if (!controller.showDynActionBar) {
-      return Positioned(
-        right: kFloatingActionButtonMargin,
-        bottom: 0,
+      return Padding(
+        padding: const .only(right: kFloatingActionButtonMargin),
         child: SlideTransition(
           position: fabAnimation,
           child: fabButton,
@@ -248,35 +202,31 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
       );
     }
 
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: 0,
-      child: SlideTransition(
-        position: fabAnimation,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(
-                right: kFloatingActionButtonMargin,
-                bottom: kFloatingActionButtonMargin,
-              ),
-              child: replyButton,
+    return SlideTransition(
+      position: fabAnimation,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(
+              right: kFloatingActionButtonMargin,
+              bottom: kFloatingActionButtonMargin,
             ),
-            Container(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                border: Border(
-                  top: BorderSide(
-                    color: theme.colorScheme.outline.withValues(
-                      alpha: 0.08,
-                    ),
+            child: replyButton,
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surface,
+              border: Border(
+                top: BorderSide(
+                  color: theme.colorScheme.outline.withValues(
+                    alpha: 0.08,
                   ),
                 ),
               ),
-              padding: EdgeInsets.only(bottom: padding.bottom),
+            ),
+            child: ViewSafeArea.bottom(
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
@@ -350,8 +300,8 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -387,8 +337,7 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
 
   Widget _buildRank(
     int? rank,
-    String name,
-    ThemeData theme, [
+    String name, [
     VoidCallback? onTap,
   ]) {
     final outline = theme.colorScheme.outline;
@@ -424,172 +373,167 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
           );
   }
 
-  Widget _buildCard(ThemeData theme, MusicDetail item, double maxWidth) {
+  Widget _buildCard(MusicDetail item) {
     final textTheme = theme.textTheme;
-    return SizedBox(
-      width: maxWidth,
-      child: Card(
-        margin: const EdgeInsets.all(8),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                spacing: 10,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  GestureDetector(
-                    onTap: () => PageUtils.imageView(
-                      imgList: [SourceModel(url: item.mvCover!)],
-                    ),
-                    child: fromHero(
-                      tag: item.mvCover!,
-                      child: NetworkImgLayer(
-                        src: item.mvCover,
-                        width: 80,
-                        height: 80,
-                      ),
+    return Card(
+      margin: const EdgeInsets.all(8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              spacing: 10,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                GestureDetector(
+                  onTap: () => PageUtils.imageView(
+                    imgList: [SourceModel(url: item.mvCover!)],
+                  ),
+                  child: fromHero(
+                    tag: item.mvCover!,
+                    child: NetworkImgLayer(
+                      src: item.mvCover,
+                      width: 80,
+                      height: 80,
                     ),
                   ),
-                  Expanded(
-                    child: Column(
-                      spacing: 2,
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        GestureDetector(
-                          onTap: () => _searchMusic(item),
-                          onLongPress: () => Utils.copyText(item.musicTitle!),
-                          behavior: HitTestBehavior.opaque,
-                          child: MarqueeText(
-                            item.musicTitle!,
-                            spacing: 30,
-                            style: textTheme.titleMedium,
-                          ),
+                ),
+                Expanded(
+                  child: Column(
+                    spacing: 2,
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _searchMusic(item),
+                        onLongPress: () => Utils.copyText(item.musicTitle!),
+                        behavior: HitTestBehavior.opaque,
+                        child: MarqueeText(
+                          item.musicTitle!,
+                          spacing: 30,
+                          style: textTheme.titleMedium,
                         ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 2,
-                          children: [
-                            if (!item.artistsList.isNullOrEmpty)
-                              for (final artist in item.artistsList!)
-                                _buildArtist(artist, textTheme.bodySmall),
-                            if (!item.musicPublish.isNullOrEmpty)
-                              Text(
-                                '发行日期：${item.musicPublish}',
-                                style: textTheme.bodySmall!.copyWith(
-                                  color: theme.colorScheme.outline,
-                                ),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 2,
+                        children: [
+                          if (!item.artistsList.isNullOrEmpty)
+                            for (final artist in item.artistsList!)
+                              _buildArtist(artist, textTheme.bodySmall),
+                          if (!item.musicPublish.isNullOrEmpty)
+                            Text(
+                              '发行日期：${item.musicPublish}',
+                              style: textTheme.bodySmall!.copyWith(
+                                color: theme.colorScheme.outline,
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Wrap(
-                          spacing: 16,
-                          children: [
-                            if (item.achievement.isNotEmpty)
-                              for (var i in item.achievement)
-                                if (i.isNotEmpty)
-                                  PBadge(
-                                    text: i,
-                                    type: .secondary,
-                                    isStack: false,
-                                    fontSize: 11,
-                                  ),
-                            if (item.mvCid != 0)
-                              GestureDetector(
-                                onTap: () => PageUtils.toVideoPage(
-                                  bvid: item.mvBvid,
-                                  cid: item.mvCid,
-                                  aid: item.mvAid,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Wrap(
+                        spacing: 16,
+                        children: [
+                          if (item.achievement.isNotEmpty)
+                            for (var i in item.achievement)
+                              if (i.isNotEmpty)
+                                PBadge(
+                                  text: i,
+                                  type: .secondary,
+                                  isStack: false,
+                                  fontSize: 11,
                                 ),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    borderRadius: const .all(.circular(4)),
-                                    color: theme.colorScheme.secondaryContainer
-                                        .withValues(alpha: 0.5),
+                          if (item.mvCid != 0)
+                            GestureDetector(
+                              onTap: () => PageUtils.toVideoPage(
+                                bvid: item.mvBvid,
+                                cid: item.mvCid,
+                                aid: item.mvAid,
+                              ),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  borderRadius: const .all(.circular(4)),
+                                  color: theme.colorScheme.secondaryContainer
+                                      .withValues(alpha: 0.5),
+                                ),
+                                child: Padding(
+                                  padding: const .symmetric(
+                                    vertical: 3,
+                                    horizontal: 4,
                                   ),
-                                  child: Padding(
-                                    padding: const .symmetric(
-                                      vertical: 3,
-                                      horizontal: 4,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: .min,
-                                      children: [
-                                        Icon(
-                                          Icons.play_circle_outline,
-                                          size: 11,
+                                  child: Row(
+                                    mainAxisSize: .min,
+                                    children: [
+                                      Icon(
+                                        Icons.play_circle_outline,
+                                        size: 11,
+                                        color: theme
+                                            .colorScheme
+                                            .onSecondaryContainer,
+                                      ),
+                                      Text(
+                                        '看MV',
+                                        style: TextStyle(
                                           color: theme
                                               .colorScheme
                                               .onSecondaryContainer,
+                                          height: 1,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
                                         ),
-                                        Text(
-                                          '看MV',
-                                          style: TextStyle(
-                                            color: theme
-                                                .colorScheme
-                                                .onSecondaryContainer,
-                                            height: 1,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                          strutStyle: const StrutStyle(
-                                            leading: 0,
-                                            height: 1,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                          ),
+                                        strutStyle: const StrutStyle(
+                                          leading: 0,
+                                          height: 1,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
-                      ],
-                    ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              SelectableText(
-                [
-                  if (!(item.originArtist ?? item.originArtistList)
-                      .isNullOrEmpty)
-                    '原唱：${item.originArtist ?? item.originArtistList}',
-                  if (!item.album.isNullOrEmpty) '专辑：${item.album}',
-                  if (!item.musicSource.isNullOrEmpty) '出处：${item.musicSource}',
-                ].join('\n'),
-              ),
-              const Divider(),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('热歌榜排名'),
-                  _buildRank(item.hotSongHeat?.lastHeat, '热度', theme),
-                  _buildRank(item.listenPv, '总播放量', theme),
-                  _buildRank(
-                    item.musicRelation,
-                    '使用稿件量',
-                    theme,
-                    () => Get.to(
-                      const MusicRecommendPage(),
-                      arguments: (id: controller.musicId, item: item),
-                    ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SelectionText(
+              [
+                if (!(item.originArtist ?? item.originArtistList).isNullOrEmpty)
+                  '原唱：${item.originArtist ?? item.originArtistList}',
+                if (!item.album.isNullOrEmpty) '专辑：${item.album}',
+                if (!item.musicSource.isNullOrEmpty) '出处：${item.musicSource}',
+              ].join('\n'),
+            ),
+            const Divider(),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('热歌榜排名'),
+                _buildRank(item.hotSongHeat?.lastHeat, '热度'),
+                _buildRank(item.listenPv, '总播放量'),
+                _buildRank(
+                  item.musicRelation,
+                  '使用稿件量',
+                  () => Get.to(
+                    const MusicRecommendPage(),
+                    arguments: (id: controller.musicId, item: item),
                   ),
-                ],
-              ),
-            ],
-          ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget? _buildChart(ThemeData theme, MusicDetail item, double maxWidth) {
+  Widget? _buildChart(MusicDetail item) {
     final heat = item.hotSongHeat?.songHeat;
     if (heat == null || heat.isEmpty) return null;
     final colorScheme = theme.colorScheme;
@@ -606,11 +550,10 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
         spacing: 8,
         children: [
           Text('近${heat.length}日热度趋势', style: theme.textTheme.titleMedium),
-          SizedBox(
-            width: maxWidth,
-            height: maxWidth * 0.5,
-            child: Padding(
-              padding: const EdgeInsetsGeometry.only(top: 4, right: 22),
+          Padding(
+            padding: const EdgeInsetsGeometry.only(top: 4, right: 22),
+            child: AspectRatio(
+              aspectRatio: 2.0,
               child: LineChart(
                 LineChartData(
                   lineTouchData: const LineTouchData(enabled: false),

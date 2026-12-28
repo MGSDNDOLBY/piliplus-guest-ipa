@@ -1,6 +1,9 @@
 import 'package:PiliPlus/common/skeleton/whisper_item.dart';
+import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/grpc/bilibili/app/im/v1.pb.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/pages/whisper/controller.dart';
@@ -8,9 +11,9 @@ import 'package:PiliPlus/pages/whisper/widgets/item.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/extension/three_dot_ext.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
 
 class WhisperPage extends StatefulWidget {
   const WhisperPage({super.key});
@@ -21,13 +24,17 @@ class WhisperPage extends StatefulWidget {
 
 class _WhisperPageState extends State<WhisperPage> {
   final _controller = Get.put(WhisperController());
+  late ThemeData theme;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    theme = Theme.of(context);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final padding = MediaQuery.viewPaddingOf(context);
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
+    return SimpleScaffold(
       appBar: AppBar(
         title: const Text('消息'),
         actions: [
@@ -97,9 +104,8 @@ class _WhisperPageState extends State<WhisperPage> {
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            _buildTopItems(theme, padding),
-            SliverPadding(
-              padding: EdgeInsets.only(bottom: padding.bottom + 100),
+            _buildTopItems(),
+            ViewSliverSafeArea.bottom(
               sliver: Obx(() => _buildBody(_controller.loadingState.value)),
             ),
           ],
@@ -109,49 +115,53 @@ class _WhisperPageState extends State<WhisperPage> {
   }
 
   Widget _buildBody(LoadingState<List<Session>?> loadingState) {
-    late final divider = Divider(
-      indent: 72,
-      endIndent: 20,
-      height: 1,
-      color: Colors.grey.withValues(alpha: 0.1),
-    );
-    return switch (loadingState) {
-      Loading() => SliverList.builder(
-        itemCount: 12,
-        itemBuilder: (context, index) => const WhisperItemSkeleton(),
-      ),
-      Success(:final response) =>
-        response != null && response.isNotEmpty
-            ? SliverList.separated(
-                itemCount: response.length,
-                itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
-                    _controller.onLoadMore();
-                  }
-                  final item = response[index];
-                  return WhisperSessionItem(
-                    item: item,
-                    onSetTop: (isTop, id) =>
-                        _controller.onSetTop(item, index, isTop, id),
-                    onSetMute: (isMuted, talkerUid) =>
-                        _controller.onSetMute(item, isMuted, talkerUid),
-                    onRemove: (talkerId) =>
-                        _controller.onRemove(index, talkerId),
-                  );
-                },
-                separatorBuilder: (context, index) => divider,
-              )
-            : HttpError(onReload: _controller.onReload),
-      Error(:final errMsg) => HttpError(
-        errMsg: errMsg,
-        onReload: _controller.onReload,
-      ),
-    };
+    switch (loadingState) {
+      case Loading():
+        return const SliverPrototypeExtentList(
+          prototypeItem: WhisperItemSkeleton(),
+          delegate: SliverSingleChildDelegate(
+            count: 12,
+            child: WhisperItemSkeleton(),
+          ),
+        );
+      case Success(:final response):
+        if (response != null && response.isNotEmpty) {
+          final divider = Divider(
+            indent: 72,
+            endIndent: 20,
+            height: 0,
+            color: Colors.grey.withValues(alpha: 0.1),
+          );
+          return SliverList.separated(
+            itemCount: response.length,
+            itemBuilder: (context, index) {
+              if (index == response.length - 1) {
+                _controller.onLoadMore();
+              }
+              final item = response[index];
+              return WhisperSessionItem(
+                item: item,
+                onSetTop: (isTop, id) =>
+                    _controller.onSetTop(item, index, isTop, id),
+                onSetMute: (isMuted, talkerUid) =>
+                    _controller.onSetMute(item, isMuted, talkerUid),
+                onRemove: (talkerId) => _controller.onRemove(index, talkerId),
+              );
+            },
+            separatorBuilder: (context, index) => divider,
+          );
+        }
+        return HttpError(onReload: _controller.onReload);
+      case Error(:final errMsg):
+        return HttpError(
+          errMsg: errMsg,
+          onReload: _controller.onReload,
+        );
+    }
   }
 
-  Widget _buildTopItems(ThemeData theme, EdgeInsets padding) {
-    return SliverPadding(
-      padding: EdgeInsets.only(left: padding.left, right: padding.right),
+  Widget _buildTopItems() {
+    return ViewSliverSafeArea.horizontal(
       sliver: SliverToBoxAdapter(
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -173,9 +183,13 @@ class _WhisperPageState extends State<WhisperPage> {
                           isLabelVisible: count > 0,
                           label: Text(" $count "),
                           alignment: Alignment.topRight,
-                          child: CircleAvatar(
-                            radius: 22,
-                            backgroundColor: theme.colorScheme.onInverseSurface,
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: .circle,
+                              color: theme.colorScheme.onInverseSurface,
+                            ),
                             child: Icon(
                               item.icon,
                               size: 20,

@@ -2,7 +2,10 @@ import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
-import 'package:PiliPlus/common/widgets/scroll_physics.dart';
+import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/live/live_area_list/area_item.dart';
@@ -11,10 +14,10 @@ import 'package:PiliPlus/pages/live_area/controller.dart';
 import 'package:PiliPlus/pages/live_area_detail/view.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_sortable_wrap/sortable_wrap.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 class LiveAreaPage extends StatefulWidget {
   const LiveAreaPage({super.key});
@@ -26,12 +29,17 @@ class LiveAreaPage extends StatefulWidget {
 class _LiveAreaPageState extends State<LiveAreaPage> {
   final _controller = Get.put(LiveAreaController());
 
+  late ThemeData theme;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    theme = Theme.of(context);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final padding = MediaQuery.viewPaddingOf(context);
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
+    return SimpleScaffold(
       appBar: AppBar(
         title: const Text('全部标签'),
         actions: _controller.isLogin
@@ -49,20 +57,15 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
               ]
             : null,
       ),
-      body: Padding(
-        padding: EdgeInsets.only(left: padding.left, right: padding.right),
+      body: ViewSafeArea.horizontal(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (_controller.isLogin)
-              Obx(() => _buildFavWidget(theme, _controller.favState.value)),
+              Obx(() => _buildFavWidget(_controller.favState.value)),
             Expanded(
               child: Obx(
-                () => _buildBody(
-                  theme,
-                  padding.bottom,
-                  _controller.loadingState.value,
-                ),
+                () => _buildBody(_controller.loadingState.value),
               ),
             ),
           ],
@@ -71,11 +74,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
     );
   }
 
-  Widget _buildBody(
-    ThemeData theme,
-    double bottom,
-    LoadingState<List<AreaList>?> loadingState,
-  ) {
+  Widget _buildBody(LoadingState<List<AreaList>?> loadingState) {
     return switch (loadingState) {
       Loading() => const SizedBox.shrink(),
       Success(:final response) =>
@@ -97,54 +96,59 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
                             (e) => KeepAliveWrapper(
                               child: e.areaList.isNullOrEmpty
                                   ? const SizedBox.shrink()
-                                  : GridView.builder(
-                                      padding: EdgeInsets.only(
-                                        top: 12,
-                                        bottom: bottom + 100,
-                                      ),
-                                      gridDelegate:
-                                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                                            maxCrossAxisExtent: 100,
-                                            mainAxisSpacing: 10,
-                                            crossAxisSpacing: 10,
-                                            mainAxisExtent: 80,
+                                  : CustomScrollView(
+                                      slivers: [
+                                        ViewSliverSafeArea.bottom(
+                                          minTop: 12,
+                                          sliver: SliverGrid.builder(
+                                            gridDelegate:
+                                                const SliverGridDelegateWithMaxCrossAxisExtent(
+                                                  maxCrossAxisExtent: 100,
+                                                  mainAxisSpacing: 10,
+                                                  crossAxisSpacing: 10,
+                                                  mainAxisExtent: 80,
+                                                ),
+                                            itemCount: e.areaList!.length,
+                                            itemBuilder: (context, index) {
+                                              final item = e.areaList![index];
+                                              return _tagItem(
+                                                theme: theme,
+                                                item: item,
+                                                onPressed: () {
+                                                  // success
+                                                  bool? isFav = _controller
+                                                      .favInfo[item.id];
+                                                  if (isFav == true) {
+                                                    _controller.favInfo[item
+                                                            .id] =
+                                                        false;
+                                                    _controller.favState
+                                                      ..value.data.remove(item)
+                                                      ..refresh();
+                                                    (context as Element)
+                                                        .markNeedsBuild();
+                                                  } else {
+                                                    // check
+                                                    if (_controller
+                                                        .favState
+                                                        .value
+                                                        .isSuccess) {
+                                                      _controller.favInfo[item
+                                                              .id] =
+                                                          true;
+                                                      _controller.favState
+                                                        ..value.data.add(item)
+                                                        ..refresh();
+                                                      (context as Element)
+                                                          .markNeedsBuild();
+                                                    }
+                                                  }
+                                                },
+                                              );
+                                            },
                                           ),
-                                      itemCount: e.areaList!.length,
-                                      itemBuilder: (context, index) {
-                                        final item = e.areaList![index];
-                                        return _tagItem(
-                                          theme: theme,
-                                          item: item,
-                                          onPressed: () {
-                                            // success
-                                            bool? isFav =
-                                                _controller.favInfo[item.id];
-                                            if (isFav == true) {
-                                              _controller.favInfo[item.id] =
-                                                  false;
-                                              _controller.favState
-                                                ..value.data.remove(item)
-                                                ..refresh();
-                                              (context as Element)
-                                                  .markNeedsBuild();
-                                            } else {
-                                              // check
-                                              if (_controller
-                                                  .favState
-                                                  .value
-                                                  .isSuccess) {
-                                                _controller.favInfo[item.id] =
-                                                    true;
-                                                _controller.favState
-                                                  ..value.data.add(item)
-                                                  ..refresh();
-                                                (context as Element)
-                                                    .markNeedsBuild();
-                                              }
-                                            }
-                                          },
-                                        );
-                                      },
+                                        ),
+                                      ],
                                     ),
                             ),
                           )
@@ -161,10 +165,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
     };
   }
 
-  Widget _buildFavWidget(
-    ThemeData theme,
-    LoadingState<List<AreaItem>?> loadingState,
-  ) {
+  Widget _buildFavWidget(LoadingState<List<AreaItem>?> loadingState) {
     if (loadingState case Success(:final response)) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -322,10 +323,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
             text: item.name!,
             fontSize: 14,
             bgColor: Colors.transparent,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 4,
-            ),
+            padding: const .symmetric(horizontal: 12, vertical: 4),
             onTap: (value) {
               if (_controller.isEditing.value) {
                 onPressed();

@@ -190,6 +190,13 @@ abstract final class GuestStore {
   static void cacheVideoMeta(Map<String, dynamic> view) {
     final meta = _data['videoMeta'] as Map;
     final owner = view['owner'];
+    // 收藏页点击播放依赖 item.ugc.firstCid（FavDetailController.onViewFav 直接
+    // 用 item.ugc!.firstCid!），缺失会直接抛异常导致「收藏了但点不开」。
+    int cid = _asInt(view['cid']);
+    if (cid <= 0 && view['pages'] is List && (view['pages'] as List).isNotEmpty) {
+      final page = (view['pages'] as List).first;
+      if (page is Map) cid = _asInt(page['cid']);
+    }
     final m = <String, dynamic>{
       'aid': view['aid'],
       'bvid': view['bvid'],
@@ -197,6 +204,7 @@ abstract final class GuestStore {
       'pic': view['pic'] ?? '',
       'duration': view['duration'] ?? 0,
       'desc': view['desc'] ?? '',
+      'cid': cid > 0 ? cid : null,
       'owner': owner is Map
           ? <String, dynamic>{
               'mid': owner['mid'],
@@ -233,6 +241,7 @@ abstract final class GuestStore {
     Map<String, dynamic>? meta,
   ) {
     final owner = meta?['owner'];
+    final cid = _asInt(meta?['cid']);
     return <String, dynamic>{
       'id': _asInt(rid),
       'type': type,
@@ -251,7 +260,40 @@ abstract final class GuestStore {
       'cnt_info': <String, dynamic>{'play': 0, 'danmaku': 0},
       'fav_time': DateTime.now().millisecondsSinceEpoch ~/ 1000,
       'bvid': meta?['bvid'],
+      if (cid > 0)
+        'ugc': <String, dynamic>{'first_cid': cid},
     };
+  }
+
+  /// 用缓存的视频元信息补全收藏条目缺失的 bvid / ugc.firstCid。
+  /// 旧版本只存了 title/cover 等展示字段，没有 cid，导致收藏页点击播放时
+  /// onViewFav 里 `item.ugc!.firstCid!` 空指针、无法播放；打开收藏夹时补全并回写。
+  static void _hydrateFolderItems(List<dynamic> raw) {
+    bool changed = false;
+    for (final e in raw) {
+      if (e is! Map) continue;
+      final item = e;
+      final meta =
+          videoMetaByAid(item['id']) ??
+          (item['bvid'] != null ? videoMetaByBvid(item['bvid']) : null);
+      if (meta == null) continue;
+      final bvid = meta['bvid'];
+      if ((item['bvid'] == null || '${item['bvid']}'.isEmpty) &&
+          bvid is String &&
+          bvid.isNotEmpty) {
+        item['bvid'] = bvid;
+        changed = true;
+      }
+      final cid = _asInt(meta['cid']);
+      if (cid > 0) {
+        final ugc = item['ugc'];
+        if (ugc is! Map || _asInt(ugc['first_cid']) != cid) {
+          item['ugc'] = <String, dynamic>{'first_cid': cid};
+          changed = true;
+        }
+      }
+    }
+    if (changed) _save();
   }
 
   /// /x/v3/fav/resource/batch-deal
@@ -344,7 +386,9 @@ abstract final class GuestStore {
     int ps = 20,
     String keyword = '',
   }) {
-    final all = _folderItems(folderId)
+    final raw = _folderItems(folderId);
+    _hydrateFolderItems(raw);
+    final all = raw
         .where(
           (e) => keyword.isEmpty || '${(e as Map)['title']}'.contains(keyword),
         )

@@ -1,9 +1,9 @@
 import 'package:PiliPlus/utils/platform_utils.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class RadioWidget<T> extends StatefulWidget {
   final T value;
-  final String title;
+  final Widget title;
   final bool tristate;
   final EdgeInsetsGeometry? padding;
   final MainAxisSize mainAxisSize;
@@ -74,7 +74,7 @@ class RadioWidgetState<T> extends State<RadioWidget<T>> with RadioClient<T> {
                 : .shrinkWrap,
           ),
         ),
-        Text(widget.title),
+        widget.title,
       ],
     );
     return InkWell(
@@ -118,7 +118,7 @@ class WrapRadioOptionsGroup<T> extends StatelessWidget {
             children: options.entries.map((entry) {
               return RadioWidget<T>(
                 value: entry.key,
-                title: entry.value,
+                title: Text(entry.value),
                 padding: itemPadding ?? const EdgeInsets.only(right: 10),
               );
             }).toList(),
