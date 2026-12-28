@@ -96,9 +96,10 @@ abstract final class GuestStore {
       final folder = Map<String, dynamic>.from(f as Map);
       int state = 0;
       if (rid != null) {
-        state = _folderItems(folder['id']).any(
-          (e) => '${(e as Map)['id']}' == '$rid',
-        )
+        state =
+            _folderItems(
+              folder['id'],
+            ).any((e) => '${(e as Map)['id']}' == '$rid')
             ? 1
             : 0;
       }
@@ -117,7 +118,11 @@ abstract final class GuestStore {
     return null;
   }
 
-  static Map<String, dynamic> createFolder(String title, int privacy, String intro) {
+  static Map<String, dynamic> createFolder(
+    String title,
+    int privacy,
+    String intro,
+  ) {
     int maxId = defaultFolderId;
     for (final f in _folders) {
       final id = (f as Map)['id'];
@@ -163,10 +168,13 @@ abstract final class GuestStore {
   }
 
   static void sortFolders(List<Object> ids) {
-    final order = <String, int>{for (var i = 0; i < ids.length; i++) '${ids[i]}': i};
+    final order = <String, int>{
+      for (var i = 0; i < ids.length; i++) '${ids[i]}': i,
+    };
     _folders.sort(
-      (a, b) => (order['${(a as Map)['id']}'] ?? 999)
-          .compareTo(order['${(b as Map)['id']}'] ?? 999),
+      (a, b) => (order['${(a as Map)['id']}'] ?? 999).compareTo(
+        order['${(b as Map)['id']}'] ?? 999,
+      ),
     );
     _save();
   }
@@ -211,13 +219,19 @@ abstract final class GuestStore {
     _save();
   }
 
-  static Map<String, dynamic>? videoMetaByAid(Object? aid) =>
-      aid == null ? null : (_data['videoMeta'] as Map)['aid_$aid'] as Map<String, dynamic>?;
+  static Map<String, dynamic>? videoMetaByAid(Object? aid) => aid == null
+      ? null
+      : (_data['videoMeta'] as Map)['aid_$aid'] as Map<String, dynamic>?;
 
-  static Map<String, dynamic>? videoMetaByBvid(Object? bvid) =>
-      bvid == null ? null : (_data['videoMeta'] as Map)['bvid_$bvid'] as Map<String, dynamic>?;
+  static Map<String, dynamic>? videoMetaByBvid(Object? bvid) => bvid == null
+      ? null
+      : (_data['videoMeta'] as Map)['bvid_$bvid'] as Map<String, dynamic>?;
 
-  static Map<String, dynamic> _itemFromMeta(Object rid, int type, Map<String, dynamic>? meta) {
+  static Map<String, dynamic> _itemFromMeta(
+    Object rid,
+    int type,
+    Map<String, dynamic>? meta,
+  ) {
     final owner = meta?['owner'];
     return <String, dynamic>{
       'id': _asInt(rid),
@@ -277,7 +291,12 @@ abstract final class GuestStore {
     _save();
   }
 
-  static void copyMoveFav(Object? srcId, Object? tarId, Object? resources, bool isCopy) {
+  static void copyMoveFav(
+    Object? srcId,
+    Object? tarId,
+    Object? resources,
+    bool isCopy,
+  ) {
     final rid = _asInt('$resources'.split(':').first);
     final src = _folderItems(srcId ?? defaultFolderId);
     final tar = _folderItems(tarId ?? defaultFolderId);
@@ -327,15 +346,12 @@ abstract final class GuestStore {
   }) {
     final all = _folderItems(folderId)
         .where(
-          (e) => keyword.isEmpty ||
-              '${(e as Map)['title']}'.contains(keyword),
+          (e) => keyword.isEmpty || '${(e as Map)['title']}'.contains(keyword),
         )
         .toList();
     final start = (pn - 1) * ps;
     final end = (start + ps).clamp(0, all.length).toInt();
-    final medias = start >= all.length
-        ? <dynamic>[]
-        : all.sublist(start, end);
+    final medias = start >= all.length ? <dynamic>[] : all.sublist(start, end);
     return <String, dynamic>{
       'info': folderInfo(folderId) ?? folderJson(_defaultFolder()),
       'medias': medias,
@@ -377,7 +393,8 @@ abstract final class GuestStore {
       _follows.removeWhere((e) => '${(e as Map)['mid']}' == '$mid');
     } else if (act == 1 || act == 3) {
       if (!isFollowing(mid)) {
-        final up = upInfo(mid) ??
+        final up =
+            upInfo(mid) ??
             <String, dynamic>{
               'mid': mid,
               'name': 'UP主 $mid',

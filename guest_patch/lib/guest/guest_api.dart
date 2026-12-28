@@ -288,29 +288,49 @@ abstract final class GuestApi {
     return null;
   }
 
-  /// nav 接口必须真实请求（WBI 签名密钥来源，且响应会下发 buvid 风控 cookie）。
-  /// 这里只把「身份」字段改成本地游客，保留 wbi_img 等全部真实字段：
-  /// - WbiSign 拿到真实 img_url/sub_url -> 播放地址等 WBI 接口签名正确
-  /// - UserInfoData / MineController 看到的仍是 isLogin: true -> 收藏/关注门禁不失效
+  /// nav 接口必须真实请求：它是 WBI 签名密钥 `wbi_img` 的来源，也会下发 buvid 等风控 cookie。
+  ///
+  /// 匿名请求 nav 时 B 站返回 `code: -101, message: "账号未登录", data: {isLogin:false,
+  /// wbi_img: {...}}`。这里**不整包伪造**，只把响应包装成「已登录的本地游客」：
+  /// - 保留真实 data（尤其 `wbi_img`）-> WbiSign 拿到正确 mixinKey，playurl 等 WBI 接口能签名，
+  ///   视频可正常播放；
+  /// - code 改为 0、isLogin 改为 true -> `UserHttp.userInfo()` 走成功分支，MineController 不会
+  ///   因为「账号未登录」调用 `_onLogoutMain()` 把游客账号删掉，收藏/关注门禁持续有效。
+  ///
+  /// 注意：不能像最初版本那样在 onRequest 里直接 resolve 一份假响应，那样会丢掉 wbi_img，
+  /// 导致 /x/player/wbi/playurl 签名失败（-403），视频播不了。
   static void patchNav(Response response) {
     if (response.requestOptions.uri.path != '/x/web-interface/nav') return;
     final body = response.data;
-    if (body is! Map || body['code'] != 0) return;
-    final data = body['data'];
-    if (data is! Map) return;
-    final patched = Map<String, dynamic>.from(data)
-      ..['isLogin'] = true
-      ..['mid'] = GuestStore.guestMid
-      ..['uname'] = '本地游客'
-      ..['face'] = ''
-      ..['money'] = 0
-      ..['vipStatus'] = 0
-      ..['vipType'] = 0
-      ..['email_verified'] = 0
-      ..['mobile_verified'] = 0;
+    if (body is! Map) return;
+    final raw = body['data'];
+    final data = <String, dynamic>{
+      if (raw is Map) ...Map<String, dynamic>.from(raw),
+    };
+    data.addAll(<String, dynamic>{
+      'isLogin': true,
+      'mid': GuestStore.guestMid,
+      'uname': '本地游客',
+      'face': '',
+      'money': 0,
+      'vipStatus': 0,
+      'vipType': 0,
+      'email_verified': 0,
+      'mobile_verified': 0,
+      'level_info':
+          data['level_info'] ??
+          <String, dynamic>{
+            'current_level': 6,
+            'current_min': 0,
+            'current_exp': 28800,
+            'next_exp': 28800,
+          },
+    });
     response.data = <String, dynamic>{
       ...Map<String, dynamic>.from(body),
-      'data': patched,
+      'code': 0,
+      'message': '0',
+      'data': data,
     };
   }
 
@@ -323,11 +343,16 @@ abstract final class GuestApi {
       if (data is! Map) return;
       switch (path) {
         case '/x/web-interface/view':
-        case '/x/web-interface/view/detail':
           final view = data is Map<String, dynamic>
               ? data
               : Map<String, dynamic>.from(data);
           GuestStore.cacheVideoMeta(view);
+          break;
+        case '/x/web-interface/view/detail':
+          final view = data['View'];
+          if (view is Map) {
+            GuestStore.cacheVideoMeta(Map<String, dynamic>.from(view));
+          }
           break;
         case '/x/space/wbi/acc/info':
           final info = Map<String, dynamic>.from(data);

@@ -8,11 +8,22 @@ CHECKS = [
     ("lib/guest/guest_store.dart", "class GuestStore"),
     ("lib/guest/guest_api.dart", "class GuestInterceptor extends Interceptor"),
     ("lib/guest/guest_api.dart", "static void patchNav(Response response)"),
+    ("lib/guest/guest_api.dart", "视频可正常播放"),
+    ("lib/guest/guest_api.dart", "'code': 0,"),
     ("lib/guest/guest_mode.dart", "abstract final class GuestMode"),
+    ("lib/guest/guest_mode.dart", "isRealAccount"),
     ("lib/main.dart", "GuestMode.install();"),
     ("lib/http/init.dart", "dio.interceptors.add(GuestInterceptor());"),
     ("lib/utils/accounts.dart", "GuestAccount.instance"),
     ("lib/utils/accounts/account.dart", "final class GuestAccount extends Account"),
+]
+
+# 回归保护：这两条一旦重新出现，说明 5052/5053 的坑又回来了
+FORBIDDEN = [
+    # nav 在 onRequest 被整包伪造 -> wbi_img 丢失 -> playurl -403
+    ("lib/guest/guest_api.dart", "case '/x/web-interface/nav':"),
+    # patchNav 对 code=-101 直接 return -> 游客身份不生效且触发登出
+    ("lib/guest/guest_api.dart", "body['code'] != 0"),
 ]
 
 
@@ -22,8 +33,13 @@ def main() -> int:
     for rel, needle in CHECKS:
         p = root / rel
         found = p.exists() and needle in p.read_text(encoding="utf-8")
-        print(("  OK   " if found else "  MISS ") + rel)
+        print(("  OK   " if found else "  MISS ") + rel + "  ::  " + needle)
         ok = ok and found
+    for rel, needle in FORBIDDEN:
+        p = root / rel
+        bad = p.exists() and needle in p.read_text(encoding="utf-8")
+        print(("  OK   " if not bad else "  FORBIDDEN ") + rel + "  ::  " + needle)
+        ok = ok and not bad
     print("\n补丁完整" if ok else "\n补丁不完整")
     return 0 if ok else 1
 
