@@ -21,10 +21,6 @@ on:
           - "macos-14"
           - "macos-latest"
 
-concurrency:
-  group: build-ios-guest
-  cancel-in-progress: true
-
 jobs:
   build-unsigned-ipa:
     name: Release iOS unsigned IPA
