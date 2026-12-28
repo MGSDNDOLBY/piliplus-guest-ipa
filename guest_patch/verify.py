@@ -16,6 +16,12 @@ CHECKS = [
     ("lib/http/init.dart", "dio.interceptors.add(GuestInterceptor());"),
     ("lib/utils/accounts.dart", "GuestAccount.instance"),
     ("lib/utils/accounts/account.dart", "final class GuestAccount extends Account"),
+    # 匿名 playurl 的 PCDN 地址带端口，换 CDN 主机必须清掉端口，否则音频流连不上、播放卡加载中
+    ("lib/utils/video_utils.dart", "static Uri _rewriteHost(Uri uri, String host)"),
+    ("lib/utils/video_utils.dart", "port: uri.scheme == 'https' ? 443 : 80"),
+    # WBI 密钥缓存：空密钥不缓存，失败可重试
+    ("lib/utils/wbi_sign.dart", "static Future<String> _refreshWbiKeys"),
+    ("lib/guest/guest_mode.dart", "GStorage.localCache.get(LocalCacheKey.mixinKey)"),
 ]
 
 # 回归保护：这两条一旦重新出现，说明 5052/5053 的坑又回来了
@@ -24,6 +30,9 @@ FORBIDDEN = [
     ("lib/guest/guest_api.dart", "case '/x/web-interface/nav':"),
     # patchNav 对 code=-101 直接 return -> 游客身份不生效且触发登出
     ("lib/guest/guest_api.dart", "body['code'] != 0"),
+    # 换 CDN 主机时保留 PCDN 端口（:8082/:4483）-> 音频流加载超时，播放器卡“加载中...”
+    ("lib/utils/video_utils.dart", ".replace(host: defaultCDNService.host ?? CDNService.ali.host)"),
+    ("lib/utils/video_utils.dart", "uri.replace(host: defaultCDNService.host)"),
 ]
 
 

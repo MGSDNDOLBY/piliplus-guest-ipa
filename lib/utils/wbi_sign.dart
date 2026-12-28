@@ -85,11 +85,27 @@ abstract final class WbiSign {
             Utils.getFileName(wbiUrls['sub_url'], fileExt: false),
       );
 
+      // 空密钥（nav 异常/被降级）不写入缓存，避免当天后续请求都拿空密钥签名。
+      if (mixinKey.isEmpty) return '';
+
       _localCache.put(LocalCacheKey.mixinKey, mixinKey);
 
       return mixinKey;
     } catch (_) {
       return '';
+    }
+  }
+
+  static Future<String> _refreshWbiKeys(int timestamp) async {
+    try {
+      final mixinKey = await _getWbiKeys();
+      // 只有拿到有效密钥才记录日期，否则下次调用还能重试，不把空/旧密钥锁死一整天
+      if (mixinKey.isNotEmpty) {
+        await _localCache.put(LocalCacheKey.timeStamp, timestamp);
+      }
+      return mixinKey;
+    } finally {
+      _future = null;
     }
   }
 
@@ -100,12 +116,10 @@ abstract final class WbiSign {
         ).day ==
         nowDate.day) {
       final String? mixinKey = _localCache.get(LocalCacheKey.mixinKey);
-      if (mixinKey != null) return mixinKey;
-      return _future ??= _getWbiKeys();
+      if (mixinKey != null && mixinKey.isNotEmpty) return mixinKey;
+      return _future ??= _refreshWbiKeys(nowDate.millisecondsSinceEpoch);
     } else {
-      return _future = _localCache
-          .put(LocalCacheKey.timeStamp, nowDate.millisecondsSinceEpoch)
-          .then((_) => _getWbiKeys());
+      return _future = _refreshWbiKeys(nowDate.millisecondsSinceEpoch);
     }
   }
 

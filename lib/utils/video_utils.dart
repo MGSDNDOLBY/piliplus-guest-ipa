@@ -19,6 +19,18 @@ abstract final class VideoUtils {
     r'^https?://(?:(?:(?:\d{1,3}\.){3}\d{1,3}|[^/]+\.mcdn\.bilivideo\.(?:com|cn|net))(?:\:\d{1,5})?/v\d/resource)',
   );
 
+  /// 切换 CDN 主机时同时重置端口。
+  ///
+  /// 匿名（未登录）playurl 返回的地址经常带在 PCDN 节点端口上，例如
+  /// `https://xxx.mcdn.bilivideo.cn:8082/v1/resource/...` 或
+  /// `https://xxx.edge.xxx.cn:4483/upgcxcode/...`。
+  /// `Uri.replace(host: ...)` 会保留原端口，换成 upos 官方节点后 4483/8082 不通，
+  /// 播放器一直卡在「加载中...」。这里统一改为标准端口。
+  static Uri _rewriteHost(Uri uri, String host) => uri.replace(
+    host: host,
+    port: uri.scheme == 'https' ? 443 : 80,
+  );
+
   static String getCdnUrl(
     Iterable<String> urls, {
     CDNService? defaultCDNService,
@@ -46,7 +58,7 @@ abstract final class VideoUtils {
               (isAudio && disableAudioCDN)) {
             return url;
           }
-          return uri.replace(host: defaultCDNService.host).toString();
+          return _rewriteHost(uri, defaultCDNService.host!).toString();
         }
       }
 
@@ -84,9 +96,10 @@ abstract final class VideoUtils {
                   host: _proxyTf,
                   queryParameters: {'url': mcdnTf},
                 ).toString()
-        : Uri.parse(mcdnUpgcxcode)
-              .replace(host: defaultCDNService.host ?? CDNService.ali.host)
-              .toString();
+        : _rewriteHost(
+            Uri.parse(mcdnUpgcxcode),
+            defaultCDNService.host ?? CDNService.ali.host!,
+          ).toString();
   }
 
   static String getLiveCdnUrl(CodecItem e, {int index = 0}) {

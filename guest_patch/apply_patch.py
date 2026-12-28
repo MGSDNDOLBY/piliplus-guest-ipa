@@ -70,6 +70,33 @@ REPLACES = [
         "    }\n"
         "    return Future.wait(",
     ),
+    # ---------------------------------------------------------------- WBI 缓存健壮性
+    (
+        'lib/utils/wbi_sign.dart',
+        '      _localCache.put(LocalCacheKey.mixinKey, mixinKey);\n\n      return mixinKey;\n',
+        "      // 空密钥（nav 异常/被降级）不写入缓存，避免当天后续请求都拿空密钥签名。\n      if (mixinKey.isEmpty) return '';\n\n      _localCache.put(LocalCacheKey.mixinKey, mixinKey);\n\n      return mixinKey;\n",
+    ),
+    (
+        'lib/utils/wbi_sign.dart',
+        '  static FutureOr<String> getWbiKeys() {\n    final nowDate = DateTime.now();\n    if (DateTime.fromMillisecondsSinceEpoch(\n          _localCache.get(LocalCacheKey.timeStamp, defaultValue: 0) as int,\n        ).day ==\n        nowDate.day) {\n      final String? mixinKey = _localCache.get(LocalCacheKey.mixinKey);\n      if (mixinKey != null) return mixinKey;\n      return _future ??= _getWbiKeys();\n    } else {\n      return _future = _localCache\n          .put(LocalCacheKey.timeStamp, nowDate.millisecondsSinceEpoch)\n          .then((_) => _getWbiKeys());\n    }\n  }\n',
+        '  static Future<String> _refreshWbiKeys(int timestamp) async {\n    try {\n      final mixinKey = await _getWbiKeys();\n      // 只有拿到有效密钥才记录日期，否则下次调用还能重试，不把空/旧密钥锁死一整天\n      if (mixinKey.isNotEmpty) {\n        await _localCache.put(LocalCacheKey.timeStamp, timestamp);\n      }\n      return mixinKey;\n    } finally {\n      _future = null;\n    }\n  }\n\n  static FutureOr<String> getWbiKeys() {\n    final nowDate = DateTime.now();\n    if (DateTime.fromMillisecondsSinceEpoch(\n          _localCache.get(LocalCacheKey.timeStamp, defaultValue: 0) as int,\n        ).day ==\n        nowDate.day) {\n      final String? mixinKey = _localCache.get(LocalCacheKey.mixinKey);\n      if (mixinKey != null && mixinKey.isNotEmpty) return mixinKey;\n      return _future ??= _refreshWbiKeys(nowDate.millisecondsSinceEpoch);\n    } else {\n      return _future = _refreshWbiKeys(nowDate.millisecondsSinceEpoch);\n    }\n  }\n',
+    ),
+    # ---------------------------------------------------------------- 匿名 CDN 端口修复
+    (
+        'lib/utils/video_utils.dart',
+        '  static String getCdnUrl(\n',
+        "  /// 切换 CDN 主机时同时重置端口。\n  ///\n  /// 匿名（未登录）playurl 返回的地址经常带在 PCDN 节点端口上，例如\n  /// `https://xxx.mcdn.bilivideo.cn:8082/v1/resource/...` 或\n  /// `https://xxx.edge.xxx.cn:4483/upgcxcode/...`。\n  /// `Uri.replace(host: ...)` 会保留原端口，换成 upos 官方节点后 4483/8082 不通，\n  /// 播放器一直卡在「加载中...」。这里统一改为标准端口。\n  static Uri _rewriteHost(Uri uri, String host) => uri.replace(\n    host: host,\n    port: uri.scheme == 'https' ? 443 : 80,\n  );\n\n  static String getCdnUrl(\n",
+    ),
+    (
+        'lib/utils/video_utils.dart',
+        '          return uri.replace(host: defaultCDNService.host).toString();\n',
+        '          return _rewriteHost(uri, defaultCDNService.host!).toString();\n',
+    ),
+    (
+        'lib/utils/video_utils.dart',
+        '        : Uri.parse(mcdnUpgcxcode)\n              .replace(host: defaultCDNService.host ?? CDNService.ali.host)\n              .toString();',
+        '        : _rewriteHost(\n            Uri.parse(mcdnUpgcxcode),\n            defaultCDNService.host ?? CDNService.ali.host!,\n          ).toString();',
+    ),
 ]
 
 
