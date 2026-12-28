@@ -46,6 +46,11 @@ jobs:
         # dependency_override 会让 pub 拉不到包；iOS 构建不需要它，移除后由 pub 重新解析。
         run: python3 guest_patch/fix_ios_pubspec.py
 
+      - name: Reset cached Flutter SDK before patching
+        # flutter-action 的 cache 不会还原被上一次构建 patch.ps1 改过的 SDK 文件；
+        # 若缓存里已是打过补丁的 SDK，modal_barrier.patch 等会报 patch does not apply。先还原再打补丁。
+        run: git -C "$FLUTTER_ROOT" reset --hard HEAD
+
       - name: Apply upstream iOS patches (Flutter SDK + project)
         shell: pwsh
         run: lib/scripts/patch.ps1 iOS
