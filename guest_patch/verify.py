@@ -9,6 +9,11 @@ CHECKS = [
     # 收藏页点击播放要求条目带 ugc.firstCid（FavDetailController.onViewFav 用 item.ugc!.firstCid!）
     ("lib/guest/guest_store.dart", "first_cid"),
     ("lib/guest/guest_store.dart", "cacheVideoMeta"),
+    ("lib/guest/guest_store.dart", "isPlaceholderTitle"),
+    ("lib/guest/guest_store.dart", "markEnrichAttempt"),
+    # 2.2.2 视频详情走 WBI 版接口，不缓存 meta 收藏条目就会是占位标题 + 无封面
+    ("lib/guest/guest_api.dart", "'/x/web-interface/wbi/view':"),
+    ("lib/guest/guest_api.dart", "'/x/web-interface/view':"),
     ("lib/guest/guest_api.dart", "class GuestInterceptor extends Interceptor"),
     ("lib/guest/guest_api.dart", "static void patchNav(Response response)"),
     ("lib/guest/guest_api.dart", "视频可正常播放"),
