@@ -10,11 +10,21 @@ on:
         required: false
         default: "5057"
         type: string
+      runner:
+        description: "macOS runner label (switch when macos-26 queue is congested)"
+        required: false
+        default: "macos-15"
+        type: choice
+        options:
+          - "macos-15"
+          - "macos-26"
+          - "macos-14"
+          - "macos-latest"
 
 jobs:
   build-unsigned-ipa:
     name: Release iOS unsigned IPA
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -26,7 +36,7 @@ jobs:
         with:
           channel: stable
           flutter-version-file: pubspec.yaml
-          cache: true
+          cache: false
 
       - name: Apply local guest patch
         run: |
