@@ -21,10 +21,15 @@ on:
           - "macos-14"
           - "macos-latest"
 
+concurrency:
+  group: build-ios-guest
+  cancel-in-progress: true
+
 jobs:
   build-unsigned-ipa:
     name: Release iOS unsigned IPA
     runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 35
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -59,7 +64,9 @@ jobs:
       - name: Reset cached Flutter SDK before patching
         # flutter-action 的 cache 不会还原被上一次构建 patch.ps1 改过的 SDK 文件；
         # 若缓存里已是打过补丁的 SDK，modal_barrier.patch 等会报 patch does not apply。先还原再打补丁。
-        run: git -C "$FLUTTER_ROOT" reset --hard HEAD
+        run: |
+          git -C "$FLUTTER_ROOT" reset --hard HEAD
+          git -C "$FLUTTER_ROOT" clean -fd
 
       - name: Apply upstream iOS patches (Flutter SDK + project)
         shell: pwsh
