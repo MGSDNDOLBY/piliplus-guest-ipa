@@ -8,7 +8,7 @@ on:
       build_number:
         description: "CFBundleVersion (需大于上一版 5055，便于覆盖安装)"
         required: false
-        default: "5056"
+        default: "5057"
         type: string
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
       - name: Set version
         shell: bash
         run: |
-          BN="${{ github.event.inputs.build_number || '5056' }}"
+          BN="${{ github.event.inputs.build_number || '5057' }}"
           sed -i '' "s/^version: .*/version: 2.2.2+$BN/" pubspec.yaml
           printf '{"pili.name":"2.2.2","pili.code":%s,"pili.hash":"guest-local","pili.time":0}\n' "$BN" > pili_release.json
           echo "version: $(grep '^version:' pubspec.yaml)"
