@@ -187,9 +187,43 @@ abstract final class GuestStore {
     return int.tryParse('$v') ?? 0;
   }
 
+  /// 图片地址统一成 https（详情接口的 pic 有时是 http:// 或 // 开头）。
+  static String _picUrl(Object? v) {
+    final s = v is String ? v.trim() : '';
+    if (s.isEmpty) return '';
+    if (s.startsWith('//')) return 'https:$s';
+    if (s.startsWith('http://')) return 'https://${s.substring(7)}';
+    return s;
+  }
+
+  /// 旧版收藏条目只有占位标题「本地收藏 <aid>」或空标题。
+  static bool isPlaceholderTitle(Object? id, Object? title) {
+    final t = title is String ? title.trim() : '';
+    return t.isEmpty || t == '本地收藏 $id';
+  }
+
+  /// 是否允许对这条收藏联网补全（失败后 6 小时内不再重试，避免每次打开收藏夹都卡网络）。
+  static bool canEnrich(Object? id, Object? bvid) {
+    final tried = _data['enrichTried'];
+    if (tried is! Map) return true;
+    final key = bvid is String && bvid.isNotEmpty ? bvid : 'a$id';
+    final at = _asInt(tried[key]);
+    return at == 0 ||
+        DateTime.now().millisecondsSinceEpoch - at > 6 * 3600 * 1000;
+  }
+
+  /// 记录一次失败的联网补全，避免反复请求（成功时不需要调用，条目已有 meta）。
+  static void markEnrichAttempt(Object? id, Object? bvid) {
+    final tried = (_data['enrichTried'] ??= <String, dynamic>{}) as Map;
+    final key = bvid is String && bvid.isNotEmpty ? bvid : 'a$id';
+    tried[key] = DateTime.now().millisecondsSinceEpoch;
+    _save();
+  }
+
   static void cacheVideoMeta(Map<String, dynamic> view) {
     final meta = _data['videoMeta'] as Map;
     final owner = view['owner'];
+    final stat = view['stat'];
     // 收藏页点击播放依赖 item.ugc.firstCid（FavDetailController.onViewFav 直接
     // 用 item.ugc!.firstCid!），缺失会直接抛异常导致「收藏了但点不开」。
     int cid = _asInt(view['cid']);
@@ -200,16 +234,18 @@ abstract final class GuestStore {
     final m = <String, dynamic>{
       'aid': view['aid'],
       'bvid': view['bvid'],
-      'title': view['title'] ?? '',
-      'pic': view['pic'] ?? '',
-      'duration': view['duration'] ?? 0,
-      'desc': view['desc'] ?? '',
+      'title': '${view['title'] ?? ''}'.trim(),
+      'pic': _picUrl(view['pic']),
+      'duration': _asInt(view['duration']),
+      'desc': '${view['desc'] ?? ''}',
       'cid': cid > 0 ? cid : null,
+      'play': stat is Map ? _asInt(stat['view']) : 0,
+      'danmaku': stat is Map ? _asInt(stat['danmaku']) : 0,
       'owner': owner is Map
           ? <String, dynamic>{
               'mid': owner['mid'],
               'name': owner['name'],
-              'face': owner['face'],
+              'face': _picUrl(owner['face']),
             }
           : null,
     };
@@ -220,7 +256,7 @@ abstract final class GuestStore {
       cacheUpInfo(<String, dynamic>{
         'mid': owner['mid'],
         'name': owner['name'] ?? '',
-        'face': owner['face'] ?? '',
+        'face': _picUrl(owner['face']),
         'sign': '',
       });
     }
@@ -242,22 +278,28 @@ abstract final class GuestStore {
   ) {
     final owner = meta?['owner'];
     final cid = _asInt(meta?['cid']);
+    final title = meta?['title'];
     return <String, dynamic>{
       'id': _asInt(rid),
       'type': type,
-      'title': meta?['title'] ?? '本地收藏 $rid',
-      'cover': meta?['pic'] ?? '',
-      'intro': meta?['desc'] ?? '',
-      'duration': meta?['duration'] ?? 0,
+      'title': title is String && title.trim().isNotEmpty
+          ? title.trim()
+          : '本地收藏 $rid',
+      'cover': _picUrl(meta?['pic']),
+      'intro': '${meta?['desc'] ?? ''}',
+      'duration': _asInt(meta?['duration']),
       'upper': owner is Map
           ? <String, dynamic>{
               'mid': owner['mid'],
               'name': owner['name'],
-              'face': owner['face'],
+              'face': _picUrl(owner['face']),
             }
           : <String, dynamic>{'mid': 0, 'name': '', 'face': ''},
       'attr': 0,
-      'cnt_info': <String, dynamic>{'play': 0, 'danmaku': 0},
+      'cnt_info': <String, dynamic>{
+        'play': _asInt(meta?['play']),
+        'danmaku': _asInt(meta?['danmaku']),
+      },
       'fav_time': DateTime.now().millisecondsSinceEpoch ~/ 1000,
       'bvid': meta?['bvid'],
       if (cid > 0)
@@ -265,9 +307,8 @@ abstract final class GuestStore {
     };
   }
 
-  /// 用缓存的视频元信息补全收藏条目缺失的 bvid / ugc.firstCid。
-  /// 旧版本只存了 title/cover 等展示字段，没有 cid，导致收藏页点击播放时
-  /// onViewFav 里 `item.ugc!.firstCid!` 空指针、无法播放；打开收藏夹时补全并回写。
+  /// 用缓存的视频元信息补全收藏条目：bvid / ugc.firstCid（点击播放依赖）、
+  /// 标题 / 封面 / 时长 / UP 主 / 播放弹幕数（旧条目只有「本地收藏 <aid>」占位和空封面）。
   static void _hydrateFolderItems(List<dynamic> raw) {
     bool changed = false;
     for (final e in raw) {
@@ -277,6 +318,7 @@ abstract final class GuestStore {
           videoMetaByAid(item['id']) ??
           (item['bvid'] != null ? videoMetaByBvid(item['bvid']) : null);
       if (meta == null) continue;
+
       final bvid = meta['bvid'];
       if ((item['bvid'] == null || '${item['bvid']}'.isEmpty) &&
           bvid is String &&
@@ -284,6 +326,7 @@ abstract final class GuestStore {
         item['bvid'] = bvid;
         changed = true;
       }
+
       final cid = _asInt(meta['cid']);
       if (cid > 0) {
         final ugc = item['ugc'];
@@ -291,6 +334,68 @@ abstract final class GuestStore {
           item['ugc'] = <String, dynamic>{'first_cid': cid};
           changed = true;
         }
+      }
+
+      final title = '${meta['title'] ?? ''}'.trim();
+      if (title.isNotEmpty && isPlaceholderTitle(item['id'], item['title'])) {
+        item['title'] = title;
+        changed = true;
+      }
+
+      final pic = _picUrl(meta['pic']);
+      if (pic.isNotEmpty &&
+          (item['cover'] == null || '${item['cover']}'.trim().isEmpty)) {
+        item['cover'] = pic;
+        changed = true;
+      }
+
+      final duration = _asInt(meta['duration']);
+      if (duration > 0 && _asInt(item['duration']) != duration) {
+        item['duration'] = duration;
+        changed = true;
+      }
+
+      final desc = '${meta['desc'] ?? ''}'.trim();
+      if (desc.isNotEmpty &&
+          desc != '-' &&
+          (item['intro'] == null || '${item['intro']}'.trim().isEmpty)) {
+        item['intro'] = desc;
+        changed = true;
+      }
+
+      final owner = meta['owner'];
+      if (owner is Map) {
+        final mid = _asInt(owner['mid']);
+        final name = '${owner['name'] ?? ''}'.trim();
+        final face = _picUrl(owner['face']);
+        final upper = item['upper'];
+        final upperMid = upper is Map ? _asInt(upper['mid']) : 0;
+        final upperName = upper is Map ? '${upper['name'] ?? ''}'.trim() : '';
+        final upperFace = upper is Map ? '${upper['face'] ?? ''}'.trim() : '';
+        if (mid > 0 &&
+            (upperMid == 0 || upperName.isEmpty || upperFace.isEmpty)) {
+          item['upper'] = <String, dynamic>{
+            'mid': mid,
+            'name': upperName.isNotEmpty ? upperName : name,
+            'face': upperFace.isNotEmpty ? upperFace : face,
+          };
+          changed = true;
+        }
+      }
+
+      final play = _asInt(meta['play']);
+      final danmaku = _asInt(meta['danmaku']);
+      final cnt = item['cnt_info'];
+      final oldPlay = cnt is Map ? _asInt(cnt['play']) : 0;
+      final oldDm = cnt is Map ? _asInt(cnt['danmaku']) : 0;
+      final newPlay = play > 0 ? play : oldPlay;
+      final newDm = danmaku > 0 ? danmaku : oldDm;
+      if (newPlay != oldPlay || newDm != oldDm) {
+        item['cnt_info'] = <String, dynamic>{
+          'play': newPlay,
+          'danmaku': newDm,
+        };
+        changed = true;
       }
     }
     if (changed) _save();
