@@ -11,6 +11,12 @@ CHECKS = [
     ("lib/guest/guest_store.dart", "cacheVideoMeta"),
     ("lib/guest/guest_store.dart", "isPlaceholderTitle"),
     ("lib/guest/guest_store.dart", "markEnrichAttempt"),
+    # 关注头像/昵称补全与 UP 主页关注状态
+    ("lib/guest/guest_store.dart", "hydrateFollows"),
+    ("lib/guest/guest_store.dart", "followItemMissing"),
+    ("lib/guest/guest_api.dart", "needsUpEnrich"),
+    ("lib/guest/guest_api.dart", "enrichUpInfos"),
+    ("lib/guest/guest_api.dart", "data['is_followed'] = true"),
     # 2.2.2 视频详情走 WBI 版接口，不缓存 meta 收藏条目就会是占位标题 + 无封面
     ("lib/guest/guest_api.dart", "'/x/web-interface/wbi/view':"),
     ("lib/guest/guest_api.dart", "'/x/web-interface/view':"),
