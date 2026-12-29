@@ -23,6 +23,15 @@ class GuestInterceptor extends Interceptor {
         );
         return;
       }
+      // 关注列表里部分 UP 只有「UP主 <mid>」占位名与空头像（关注时没有其 upMeta），
+      // 联网按 mid 补全后回包；失败的 mid 冷却，不阻塞列表。
+      if (GuestApi.needsUpEnrich(options, local)) {
+        GuestApi.enrichFollows(options, local).then(
+          (data) => handler.resolve(ok(data)),
+          onError: (_) => handler.resolve(ok(local)),
+        );
+        return;
+      }
       handler.resolve(ok(local));
       return;
     }
@@ -122,6 +131,76 @@ abstract final class GuestApi {
       GuestStore.markEnrichAttempt(t['id'], t['bvid']);
     }
     return handle(o) ?? local;
+  }
+
+  /// 关注列表中存在缺昵称/头像的条目时才需要联网补全。
+  static bool needsUpEnrich(RequestOptions o, Map<String, dynamic> local) {
+    if (remoteFetcher == null) return false;
+    final path = o.uri.path;
+    if (path != '/x/relation/followings' &&
+        path != '/x/relation/followings/search') {
+      return false;
+    }
+    final list = ((local['data'] as Map?)?['list'] as List?) ?? const [];
+    for (final e in list) {
+      if (e is Map &&
+          GuestStore.followItemMissing(e) &&
+          GuestStore.canEnrich(e['mid'], null)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// 按 mid 请求公开 UP 资料补全昵称/头像并回写本地关注列表，再重建响应。
+  static Future<Map<String, dynamic>> enrichFollows(
+    RequestOptions o,
+    Map<String, dynamic> local,
+  ) async {
+    final fetcher = remoteFetcher;
+    if (fetcher == null) return local;
+    final list = ((local['data'] as Map?)?['list'] as List?) ?? const [];
+    final todo = <Object>[];
+    final seen = <String>{};
+    for (final e in list) {
+      if (e is! Map || !GuestStore.followItemMissing(e)) continue;
+      if (!GuestStore.canEnrich(e['mid'], null)) continue;
+      if (seen.add('${e['mid']}')) todo.add(e['mid']!);
+    }
+    await enrichUpInfos(todo);
+    return handle(o) ?? local;
+  }
+
+  /// 关注动作或关注列表发现缺资料时，后台拉取 /x/space/wbi/acc/info（最多 20 个）。
+  static Future<void> enrichUpInfos(Iterable<Object?> mids) async {
+    final fetcher = remoteFetcher;
+    if (fetcher == null) return;
+    int n = 0;
+    for (final mid in mids) {
+      if (mid == null || n >= 20) break;
+      if (!GuestStore.canEnrich(mid, null)) continue;
+      n++;
+      try {
+        final raw = await fetcher('/x/space/wbi/acc/info', {'mid': '$mid'});
+        if (raw != null && raw['code'] == 0 && raw['data'] is Map) {
+          final info = Map<String, dynamic>.from(raw['data'] as Map);
+          if ('${info['name'] ?? info['uname'] ?? ''}'.trim().isNotEmpty ||
+              '${info['face'] ?? ''}'.trim().isNotEmpty) {
+            GuestStore.cacheUpInfo(<String, dynamic>{
+              'mid': info['mid'] ?? mid,
+              'name': info['name'] ?? info['uname'],
+              'face': info['face'],
+              'sign': info['sign'],
+            });
+            GuestStore.hydrateFollows();
+            continue;
+          }
+        }
+      } catch (_) {
+        // 单个 UP 失败不阻塞其它条目
+      }
+      GuestStore.markEnrichAttempt(mid, null);
+    }
   }
 
   static Map<String, dynamic> _wrap([dynamic data]) => <String, dynamic>{
@@ -312,10 +391,10 @@ abstract final class GuestApi {
 
       // ---------------------------------------------------------- 关注
       case '/x/relation/modify':
-        GuestStore.modifyRelation(
-          d['fid'] ?? q['fid'],
-          _int(d['act'] ?? q['act']),
-        );
+        final fid = d['fid'] ?? q['fid'];
+        GuestStore.modifyRelation(fid, _int(d['act'] ?? q['act']));
+        // 关注时若还没有该 UP 的 upMeta，后台补全，避免关注列表出现占位条目。
+        enrichUpInfos(<Object?>[fid]);
         return _wrap();
 
       case '/x/relation':
@@ -457,11 +536,19 @@ abstract final class GuestApi {
             'face': info['face'],
             'sign': info['sign'],
           });
+          // 匿名访问 UP 主页时 is_followed 恒为 false；本地已关注则改写为 true，
+          // 否则进入自己关注的 UP 主页仍显示「关注」按钮（看起来像未关注）。
+          if (GuestStore.isFollowing(info['mid'] ?? 0)) {
+            data['is_followed'] = true;
+          }
           break;
         case '/x/web-interface/card':
           final card = data['card'];
           if (card is Map) {
             GuestStore.cacheUpInfo(Map<String, dynamic>.from(card));
+            if (GuestStore.isFollowing(card['mid'] ?? 0)) {
+              card['following'] = true;
+            }
           }
           break;
       }
