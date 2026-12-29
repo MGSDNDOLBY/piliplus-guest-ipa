@@ -514,22 +514,66 @@ abstract final class GuestStore {
 
   static void cacheUpInfo(Map<String, dynamic> up) {
     final mid = up['mid'];
-    if (mid == null) return;
+    if (mid == null || _asInt(mid) == 0) return;
     final meta = _data['upMeta'] as Map;
-    final name = up['name'] ?? up['uname'] ?? '';
-    final face = up['face'] ?? '';
-    final sign = up['sign'] ?? up['signature'] ?? '';
+    final old = meta['$mid'] as Map?;
+    final name = '${up['name'] ?? up['uname'] ?? ''}'.trim();
+    final face = _picUrl(up['face']);
+    final sign = '${up['sign'] ?? up['signature'] ?? ''}'.trim();
     meta['$mid'] = <String, dynamic>{
       'mid': _asInt(mid),
-      'name': name,
-      'face': face,
-      'sign': sign,
+      'name': name.isNotEmpty ? name : '${old?['name'] ?? ''}',
+      'face': face.isNotEmpty ? face : '${old?['face'] ?? ''}',
+      'sign': sign.isNotEmpty ? sign : '${old?['sign'] ?? ''}',
     };
+    // upMeta 可能晚于关注动作到达（例如先点关注、后打开视频详情页），
+    // 同步回填已关注的条目，避免关注列表里长期显示「UP主 <mid>」和空头像。
+    hydrateFollows();
     _save();
   }
 
   static Map<String, dynamic>? upInfo(Object mid) =>
       (_data['upMeta'] as Map)['$mid'] as Map<String, dynamic>?;
+
+  /// 关注条目是否缺少真实昵称 / 头像（占位名或空头像）。
+  static bool followItemMissing(Map e) {
+    final uname = '${e['uname'] ?? ''}'.trim();
+    final face = '${e['face'] ?? ''}'.trim();
+    return uname.isEmpty ||
+        uname == 'UP主 ${e['mid']}' ||
+        uname.startsWith('UP主 ') ||
+        face.isEmpty;
+  }
+
+  /// 用 upMeta 回填关注列表条目的昵称 / 头像 / 签名并落盘。
+  static void hydrateFollows() {
+    bool changed = false;
+    for (final e in _follows) {
+      if (e is! Map) continue;
+      final meta = upInfo(e['mid']);
+      if (meta == null) continue;
+      final name = '${meta['name'] ?? ''}'.trim();
+      final face = _picUrl(meta['face']);
+      final sign = '${meta['sign'] ?? ''}'.trim();
+      final uname = '${e['uname'] ?? ''}'.trim();
+      final placeholder = uname.isEmpty ||
+          uname == 'UP主 ${e['mid']}' ||
+          uname.startsWith('UP主 ');
+      if (name.isNotEmpty && placeholder) {
+        e['uname'] = name;
+        changed = true;
+      }
+      if (face.isNotEmpty && '${e['face'] ?? ''}'.trim() != face) {
+        e['face'] = face;
+        changed = true;
+      }
+      if (sign.isNotEmpty && '${e['sign'] ?? ''}'.trim().isEmpty) {
+        e['sign'] = sign;
+        changed = true;
+      }
+    }
+    if (changed) _save();
+  }
 
   static bool isFollowing(Object mid) =>
       _follows.any((e) => '${(e as Map)['mid']}' == '$mid');
@@ -553,12 +597,13 @@ abstract final class GuestStore {
         _follows.insert(0, <String, dynamic>{
           'mid': mid,
           'uname': up['name'] ?? '',
-          'face': up['face'] ?? '',
+          'face': _picUrl(up['face']),
           'sign': up['sign'] ?? '',
           'attribute': act == 3 ? 1 : 2,
           'official_verify': <String, dynamic>{'type': -1, 'desc': ''},
           'mtime': DateTime.now().millisecondsSinceEpoch ~/ 1000,
         });
+        hydrateFollows();
       }
     }
     _save();
@@ -569,6 +614,7 @@ abstract final class GuestStore {
     int ps = 20,
     String? keyword,
   }) {
+    hydrateFollows();
     var list = _follows;
     if (keyword != null && keyword.isNotEmpty) {
       list = list
