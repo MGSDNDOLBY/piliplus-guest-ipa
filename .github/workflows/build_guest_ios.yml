@@ -11,20 +11,21 @@ on:
         default: "5058"
         type: string
       runner:
-        description: "macOS runner label (macos-15-intel is fastest on this account)"
+        description: "macOS runner label (macos-26-intel: fast queue + Xcode 26 SDK)"
         required: false
-        default: "macos-15-intel"
+        default: "macos-26-intel"
         type: choice
         options:
+          - "macos-26-intel"
+          - "macos-26"
           - "macos-15-intel"
           - "macos-15"
-          - "macos-26"
           - "macos-latest"
 
 jobs:
   build-unsigned-ipa:
     name: Release iOS unsigned IPA
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 35
     steps:
       - name: Checkout code
